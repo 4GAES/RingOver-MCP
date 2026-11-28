@@ -9,7 +9,7 @@
 
 ### Cada llamada cuenta. **Ahora, también se entiende.**
 
-*Analítica de llamadas de Ringover por comercial, la jornada en tiempo real, alertas automáticas, el **análisis con IA de cada llamada** (objeciones, discurso, nota y temas) y un servidor **MCP** y una **API** para preguntárselo todo desde Claude, ChatGPT, Cursor o el CRM.*
+*El panel que le faltaba a Ringover: cuánto llama y habla cada comercial, quién se ha quedado sin seguimiento, **qué se dijo en cada llamada** (objeciones, discurso, nota y temas, con la transcripción), **de dónde vino cada lead** y **en qué llamada se cerró la venta**. Y todo, también, preguntándoselo a Claude, ChatGPT o Cursor, o desde el CRM.*
 
 <br/>
 
@@ -23,7 +23,9 @@
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
 ![TanStack Query](https://img.shields.io/badge/TanStack_Query-5-FF4154?logo=reactquery&logoColor=white)
 ![MCP](https://img.shields.io/badge/MCP-19_herramientas_·_OAuth_2.1-8B5CF6)
-![Ringover](https://img.shields.io/badge/Ringover_API-v2-1EC28B)
+
+![Ringover](https://img.shields.io/badge/Ringover_API-v2_·_transcripciones-1EC28B)
+![ActiveCampaign](https://img.shields.io/badge/CRM-ActiveCampaign-356AE6)
 ![Análisis IA](https://img.shields.io/badge/Análisis_IA-OpenRouter_·_Gemini_Flash_Lite-F97316)
 
 ![Vitest](https://img.shields.io/badge/Vitest-150_tests-6E9F18?logo=vitest&logoColor=white)
@@ -31,37 +33,96 @@
 ![MCP aceptación](https://img.shields.io/badge/Aceptación_MCP-63%2F63-22C55E)
 ![Biome](https://img.shields.io/badge/Biome-lint_+_format-60A5FA?logo=biome&logoColor=white)
 
-**Solo lectura · Una sola base de datos · Mismas cifras en el panel, la API y la IA**
+**Solo lectura · Una sola base de datos · Las mismas cifras en el panel, la IA y el CRM**
 
 ### 🟢 EN PRODUCCIÓN → **https://ringover.duckdns.org**
 
 <br/>
 
-<img src="src/web/public/og.png" alt="Ringover 4Geeks: analítica de llamadas e IA para Ringover" width="820">
+<img src="docs/capturas/resumen.png" alt="El resumen del día: llamadas, tiempo en llamada, calidad y comparación con la semana pasada" width="880">
+
+<sub>Capturas con los datos ficticios de la demo.</sub>
 
 </div>
 
 ---
 
+## ⚡ En 30 segundos
+
+1. **Lee** las llamadas, grabaciones, transcripciones y presencia de **Ringover**, y los deals de **ActiveCampaign** (el CRM): de dónde vino cada lead y quién compró.
+2. **Entiende** cada llamada: una IA lee la transcripción y devuelve objeciones, discurso del comercial, nota de 0 a 10 y temas, por décimas de céntimo.
+3. **Lo cuenta** donde haga falta: en el **panel**, a la **IA** (MCP para Claude, ChatGPT y Cursor) y al **CRM** (API con token).
+
+```mermaid
+flowchart LR
+  subgraph Entra["Lo que ya tenéis"]
+    RO["☎️ Ringover<br/>llamadas · grabaciones<br/>transcripciones · presencia"]
+    AC["🗂️ ActiveCampaign<br/>deals · UTM · ventas"]
+    CT["🏢 4Geeks Center<br/>nombres de campañas · login"]
+  end
+  subgraph App["Ringover 4Geeks"]
+    DB[("SQLite<br/>una sola verdad")]
+    AI["🤖 IA que lee<br/>cada transcripción"]
+  end
+  subgraph Sale["Lo que obtenéis"]
+    P["📊 Panel"]
+    M["🧠 IA por MCP"]
+    API["🔌 API para el CRM"]
+  end
+  RO & AC & CT --> DB
+  DB <--> AI
+  DB --> P & M & API
+```
+
+---
+
 ## Índice
 
-1. [Por qué existe](#-por-qué-existe)
-2. [Qué hace](#-qué-hace)
-3. [Las 9 métricas](#-las-9-métricas)
-4. [La IA: servidor MCP](#-la-ia-servidor-mcp)
-5. [Selección de comerciales](#-selección-de-comerciales)
-6. [Análisis de cada llamada con IA](#️-análisis-de-cada-llamada-con-ia)
-7. [API para el CRM](#-api-para-el-crm)
-8. [Arquitectura](#️-arquitectura)
-9. [Sincronización con Ringover](#-sincronización-con-ringover)
-10. [Acceso, seguridad y privacidad](#-acceso-seguridad-y-privacidad)
-11. [Landing pública, SEO y AIO](#-landing-pública-seo-y-aio)
-12. [Arranque en local](#-arranque-en-local)
-13. [Configuración](#️-configuración)
-14. [Despliegue](#-despliegue)
-15. [Tests](#-tests)
-16. [API HTTP](#️-api-http)
-17. [Estructura del proyecto](#️-estructura-del-proyecto)
+1. [Galería](#️-galería)
+2. [Por qué existe](#-por-qué-existe)
+3. [Qué hace](#-qué-hace)
+4. [Pregúntale a la IA](#-pregúntale-a-la-ia)
+5. [Las 9 métricas](#-las-9-métricas)
+6. [Transcripción y análisis de cada llamada](#️-transcripción-y-análisis-de-cada-llamada)
+7. [La copa: en qué llamada se vendió](#-la-copa-en-qué-llamada-se-vendió)
+8. [Origen del lead y calidad por fuente](#-origen-del-lead-y-calidad-por-fuente)
+9. [El servidor MCP](#-el-servidor-mcp)
+10. [API para el CRM](#-api-para-el-crm)
+11. [Cuánto cuesta](#-cuánto-cuesta)
+12. [De dónde sale cada dato](#-de-dónde-sale-cada-dato)
+13. [Arquitectura](#️-arquitectura)
+14. [Sincronización](#-sincronización)
+15. [Acceso, seguridad y privacidad](#-acceso-seguridad-y-privacidad)
+16. [Landing pública, SEO y AIO](#-landing-pública-seo-y-aio)
+17. [Arranque en local](#-arranque-en-local)
+18. [Configuración](#️-configuración)
+19. [Despliegue](#-despliegue)
+20. [Tests](#-tests)
+21. [API HTTP](#️-api-http)
+22. [Estructura del proyecto](#️-estructura-del-proyecto)
+
+---
+
+## 🖼️ Galería
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/capturas/llamadas.png" alt="Llamadas con su fuente y campaña"><br/><b>Llamadas</b> · cada una con su fuente, su campaña, su nota de la IA y ▶ para escucharla</td>
+    <td width="50%"><img src="docs/capturas/ficha-analisis.png" alt="Ficha de análisis con objeciones, discurso y transcripción"><br/><b>Ficha de la llamada</b> · objeciones con cita, discurso del comercial y la transcripción con quién habla</td>
+  </tr>
+  <tr>
+    <td><img src="docs/capturas/analisis.png" alt="Análisis agregado: objeciones y temas"><br/><b>Análisis</b> · las objeciones más frecuentes (y cuántas se resolvieron) y los temas de los que se habla</td>
+    <td><img src="docs/capturas/ventas.png" alt="Llamadas con venta marcadas con una copa"><br/><b>Ventas 🏆</b> · la llamada en la que se cerró cada venta, con fecha e importe</td>
+  </tr>
+  <tr>
+    <td><img src="docs/capturas/fuentes.png" alt="Calidad por fuente y campaña"><br/><b>Fuentes</b> · calidad de los leads por fuente y por campaña: contacto, oferta, ventas, pérdidas</td>
+    <td><img src="docs/capturas/ia.png" alt="Pantalla IA con conectores y tokens"><br/><b>IA</b> · conectar Claude o ChatGPT, tokens, actividad y consumo</td>
+  </tr>
+  <tr>
+    <td><img src="docs/capturas/resumen-oscuro.png" alt="Resumen en tema oscuro"><br/><b>Tema oscuro</b> · todo el panel, con su paleta propia</td>
+    <td align="center"><img src="docs/capturas/movil.png" alt="Resumen en el móvil" width="230"><br/><b>Móvil</b> · de 320 px a escritorio, sin desplazar a los lados</td>
+  </tr>
+</table>
 
 ---
 
@@ -73,14 +134,15 @@ Ringover registra cada llamada, pero no responde a lo que un jefe de equipo se p
 - ¿Cuántas llamadas fueron a **leads nuevos** y cuántas a **seguimientos**?
 - ¿Quién lleva **45 minutos conectado sin llamar**? ¿Quién está **por debajo de su propia media**?
 - ¿Qué **leads calientes** tuvieron una buena primera conversación y **nadie ha vuelto a llamar**?
-- ¿A qué **hora contesta** más la gente?
+- ¿**Qué objeción** frena a los leads de Meta? ¿**Quién cierra** mejor? ¿**En qué llamada** se vendió?
+- ¿Qué **campaña** trae leads que acaban comprando, y cuál solo trae «no contesta»?
 
-**Ringover 4Geeks** lo responde de un vistazo en el panel, y en una frase a la IA. Todo es de **solo lectura**: no toca nada en Ringover.
+**Ringover 4Geeks** lo responde de un vistazo en el panel, y en una frase a la IA. Todo es de **solo lectura**: no toca nada en Ringover ni en el CRM.
 
 > ### 🔥 Lo que ve un jefe de equipo
 > *«Hoy, hasta las 12:40, el equipo lleva **142 llamadas** (98 nuevas) y **5 h 54 min** de conversación. **10** pasaron de 15 minutos; 6 de ellas fueron primeras conversaciones.»*
 >
-> Y debajo: Diego lleva 45 min conectado sin llamar 🟠 · Carla, un 40 % por debajo de su media de los jueves 🔴 · **47 leads calientes** sin seguimiento.
+> Y debajo: Diego lleva 45 min conectado sin llamar 🟠 · Carla, un 40 % por debajo de su media de los jueves 🔴 · **47 leads calientes** sin seguimiento · la objeción de la semana es **el precio** (8 de cada 10, resueltas) 🎙️
 >
 > *Las cifras de este ejemplo son de la demo.*
 
@@ -92,19 +154,38 @@ Ringover registra cada llamada, pero no responde a lo que un jefe de equipo se p
 |---|---|---|
 | 📊 | **Resumen** | Las 9 métricas del día o de cualquier rango, comparadas con el mismo tramo anterior (hoy, **hasta la misma hora**), tabla por comercial, evolución, ritmo por hora y duración de las conversaciones |
 | 🕒 | **Jornada** | La línea de tiempo del día de cada comercial: cuándo estuvo conectado, en «no molestar» y cada llamada en su hora real |
-| 🔎 | **Llamadas** | Listado con filtros (nuevas, contestadas, duración, teléfono, **fuente del lead**), ordenable por fecha o por fuente, y el historial completo de cada número |
-| 🎧 | **Escuchar las llamadas** | Reproductor dentro de la app (barra fija, ±10 s, velocidad hasta 2×) que lee el audio directamente de Ringover |
-| 🎯 | **Fuente del lead** | Google Ads, Meta, TikTok, SEO… de cada llamada, cruzando el teléfono con los UTM del deal en el CRM; la ficha de cada número muestra su campaña, curso y cómo acabó |
-| 📈 | **Calidad por fuente** | De los leads que entraron en el periodo: contactados, conversaciones de 5 min, tiempo hasta la primera llamada, ofertas, ventas, conversión, facturación, datos falsos, «no contesta», motivos de pérdida y nota de la IA |
+| 🔎 | **Llamadas** | Listado con filtros (nuevas, resultado, **con venta**, duración, teléfono, **fuente**, **campaña** y **origen en el CRM**), ordenable por fecha o por fuente, y el historial completo de cada número |
+| 📝 | **Transcripciones** | La transcripción que ya hace Ringover, con quién habla (Comercial / Cliente) y en qué minuto, dentro de la ficha de cada llamada |
+| 🎙️ | **Análisis con IA** | Cada llamada contestada, también las cortas: objeciones del estudiante, discurso del comercial, nota de 0 a 10 por fase y temas normalizados, en un JSON |
+| 🏆 | **Copa en las ventas** | La última llamada contestada antes de cada venta (deal ganado en el CRM) lleva una copa, con fecha e importe |
+| 🎧 | **Escuchar** | Reproductor dentro de la app (barra fija, ±10 s, hasta 2×) que lee el audio directamente de Ringover |
+| 🎯 | **Origen del lead** | Google Ads, Meta, TikTok, YouTube, SEO, IAs… con los mismos canales que 4Geeks Center, campaña incluida |
+| 📈 | **Calidad por fuente** | Por fuente y por campaña: contactados, conversaciones de 5 min, primera llamada, ofertas, ventas, facturación, datos falsos, «no contesta» y nota de la IA |
 | 👥 | **Selección de comerciales** | Elige a varios y **todo** el panel pasa a ser solo de ellos. Viaja en la URL y se recuerda |
-| 🚨 | **Señales** | Cada comercial comparado con **su propia media**: menos llamadas de lo habitual, poco tiempo hablando, conectado sin llamar, buenas primeras conversaciones |
-| 🎙️ | **Análisis con IA de cada llamada** | La IA lee la transcripción que ya hace Ringover (quién habla y en qué minuto) y devuelve un JSON con la duración, las objeciones del estudiante, el discurso del comercial, una nota de 0 a 10 con desglose y los temas normalizados |
-| 🏆 | **Copa en las ventas** | La última llamada contestada a quien acabó comprando (deal ganado en el CRM, con fecha de venta) antes de la venta o ese mismo día lleva una copa en «Resultado» (Llamadas) y en «Interés» (Análisis), con la fecha y el importe; el filtro «Con venta» deja solo esas |
+| 🚨 | **Señales** | Cada comercial frente a **su propia media**: menos llamadas, poco tiempo hablando, conectado sin llamar, buenas primeras conversaciones |
 | 🧠 | **IA por MCP** | 19 herramientas y 6 informes listos para Claude, ChatGPT y Cursor, con conector OAuth, tokens personales, registro y consumo |
-| 🔌 | **API para el CRM** | `GET` con token para que el CRM se traiga el análisis de cada llamada: por día, por contacto o solo lo nuevo |
+| 🔌 | **API para el CRM** | `GET` con token: el análisis y la transcripción de cada llamada, por día, por contacto o solo lo nuevo |
 | 👤 | **Usuarios** | Acceso con Google Workspace o 4Geeks Center y una lista que gestionan los admins |
-| 🌐 | **Landing** | Página de producto prerenderizada, con SEO/AIO, formulario de acceso y textos legales |
+| 🌐 | **Landing** | Página de producto prerenderizada, con SEO/AIO, formulario de acceso y textos legales (RGPD) |
 | 🌓 | **Diseño** | Tema claro y oscuro, responsive de 320 px a escritorio y gráficos propios con paleta validada para daltonismo |
+
+---
+
+## 💬 Pregúntale a la IA
+
+Conecta el MCP a Claude o ChatGPT y pregunta en lenguaje natural. Debajo, la herramienta que elige la IA.
+
+| Preguntas | Herramienta |
+|---|---|
+| «¿Cómo va el equipo hoy frente al martes pasado?» | `resumen` |
+| «¿Quién está conectado ahora y quién lleva un rato sin llamar?» | `estado_ahora` · `alertas` |
+| «Dame los leads con buena primera llamada que nadie ha vuelto a llamar» | `seguimientos_pendientes` |
+| «¿Qué objeciones ponen más los leads de Meta este mes, con ejemplos?» | `objeciones_y_temas` |
+| «¿En qué llamadas se vendió esta semana y qué dijo el comercial?» | `llamadas` (resultado `vendidas`) · `analisis_llamadas` |
+| «En la llamada de Lucía de las 13:30, ¿le dio el precio? ¿En qué minuto?» | `escuchar_llamada` |
+| «¿Qué campaña de Google trae leads que de verdad compran?» | `calidad_por_fuente` (fuente `google_ads`) |
+| «Compara a Lucía, Diego y Carla este mes, con ratios» | `comparar_comerciales` |
+| «Hazme el informe semanal para Slack» | `informe` · `/informe_semanal` |
 
 ---
 
@@ -133,7 +214,144 @@ Las definiciones viven en **un solo sitio**, [`src/shared/metrics.ts`](src/share
 
 ---
 
-## 🧠 La IA: servidor MCP
+## 🎙️ Transcripción y análisis de cada llamada
+
+```mermaid
+flowchart LR
+  RO["☎️ Ringover<br/>transcripción por canal"] -->|"cada 15 min"| T["📝 Comercial / Cliente<br/>con su minuto"]
+  T --> AI["🤖 Modelo de texto<br/>vía OpenRouter"]
+  AI -->|"JSON estricto + Zod"| N["🏷️ Normalización<br/>temas y objeciones"]
+  N --> DB[("SQLite")]
+  DB --> P["📊 Panel"] & M["🧠 MCP"] & API["🔌 API del CRM"]
+```
+
+### 📝 La transcripción ya la hace Ringover
+
+Ringover transcribe las llamadas canal por canal, con el segundo de cada frase. Cada 15 minutos la app trae las nuevas (la primera vez, las de 90 días) y las deja así:
+
+```text
+[0:01] Comercial: Hola, buenas, soy Marcos de 4Geeks Academy.
+[0:04] Cliente: Hola, sí, dime.
+[0:07] Comercial: Nos pediste información del programa de Ingeniería en IA. ¿Tienes un momento?
+[0:12] Cliente: Sí, me interesa saber el precio y si se puede financiar.
+```
+
+**Quién habla:** en las salientes el comercial va en el canal 1 y en las entrantes en el 0. Si el texto deja claro quién se presenta como de 4Geeks («soy Marcos de 4Geeks»), manda eso.
+
+### 🎙️ El análisis
+
+**Todas las llamadas contestadas con transcripción se analizan solas, también las cortas** (buzón, «ahora no puedo», cuelgan). Así también se sabe qué pasa en ellas. Un modelo de IA **lee el texto** y devuelve un JSON validado con este esquema:
+
+```jsonc
+{
+  "version": 1,
+  "llamada": { "id": 7731, "fecha": "2026-10-20T10:12:05+02:00", "comercial": "Lucía Martín", "comercial_id": 101,
+               "contacto": "+34 600 11 12 22", "contacto_numero": "34600111222", "call_id": "…", "sentido": "saliente", "nueva": true,
+               "fuente": { "clave": "meta_ads", "nombre": "Meta Ads (FB/IG)", "campana": "4GA-ES-META-CONVERSION-FS" },
+               "venta": { "fecha": "2026-10-22T10:00:00.000Z", "importe_eur": 4500 } },
+  "duracion": { "conversacion_s": 512, "conversacion": "8 min 32 s", "total_s": 540 },
+  "conversacion_real": true,
+  "resumen": "Interesada en el bootcamp de datos; le preocupa el precio.",
+  "interes_estudiante": "alto",
+  "objeciones": [
+    { "categoria": "precio", "detalle": "Le parece caro", "cita": "es mucho dinero para mí ahora",
+      "respuesta_vendedor": "Explicó la financiación a 12 meses", "resuelta": true }
+  ],
+  "discurso_vendedor": {
+    "resumen": "Preguntó por su situación y presentó el programa con casos reales.",
+    "argumentos": ["empleabilidad", "mentoría 1:1"],
+    "fases": ["apertura", "descubrimiento", "presentacion", "cierre"],
+    "siguiente_paso": "Enviar el plan de pagos y llamar el jueves",
+    "puntos_fuertes": ["Buenas preguntas abiertas"], "a_mejorar": ["Cerrar con fecha concreta"]
+  },
+  "calificacion": { "nota": 7.5, "apertura": 8, "descubrimiento": 7, "presentacion": 8,
+                    "manejo_objeciones": 7, "cierre": 6, "justificacion": "Buena conversación, cierre algo débil." },
+  "temas": ["financiación", "salidas profesionales", "horarios del bootcamp"],
+  "analisis": { "modelo": "google/gemini-3.5-flash-lite", "fecha": "…", "coste_usd": 0.002 }
+}
+```
+
+- **Normalizado para comparar.** Las objeciones van en 14 categorías fijas: precio, financiación, falta de tiempo, nivel previo, encontrar trabajo, lo tiene que consultar… Los temas pasan por un **catálogo que la IA reutiliza** (minúsculas, sin tildes en la clave y singular = plural), así que «Financiaciones» y «financiación» cuentan como el mismo tema.
+- **La misma rúbrica para todas.** Nota de 0 a 10 por fase (apertura, detección de necesidades, presentación, manejo de objeciones y cierre) y una global. Sin conversación real (buzón, número equivocado), no hay nota.
+- **Privado.**
+  - Solo proveedores que **no conservan los datos ni entrenan con ellos** (`data_collection: deny`).
+  - Las transcripciones se guardan 90 días y las grabaciones no se guardan.
+  - Las citas no llevan teléfonos, emails ni datos de pago.
+- **Resiliente.**
+  - Reintentos con espera y cortacircuitos.
+  - Si el JSON no cumple el esquema, se pide una corrección.
+  - Hasta 3 intentos por llamada.
+  - Modelo de reserva si el primero falla.
+  - Topes diarios de llamadas y de gasto.
+- **Sin transcripción, con audio.** Con `ANALYSIS_SOURCE=audio`, la IA escucha la grabación. Las llamadas de más de ~25 minutos se trocean por fotogramas MP3, sin recodificar.
+
+En el panel, **Análisis** reúne la nota media y por fase, las objeciones más frecuentes (y cuántas se resolvieron), los temas, la nota por comercial y la lista de llamadas con su análisis completo y su JSON. El JSON se puede **descargar** por día o periodo. En **Llamadas**, la nota de la IA abre la ficha de esa llamada, con su **transcripción**.
+
+### 🎧 Escuchar las llamadas
+
+- **En la app:**
+  - Cada llamada con grabación tiene ▶.
+  - Suena en una barra fija abajo, que sigue mientras cambias de pantalla, con ±10 s, salto a cualquier minuto y velocidad hasta 2×.
+  - El audio va **directo del CDN de Ringover al navegador**: el servidor no lo descarga ni lo guarda.
+- **Por MCP:**
+  - Las llamadas traen un enlace `escuchar` que la abre en el reproductor del panel.
+  - `escuchar_llamada` contesta preguntas **leyendo la transcripción**, con el minuto exacto, o la devuelve tal cual, sin coste.
+
+---
+
+## 🏆 La copa: en qué llamada se vendió
+
+La app ya lee los deals de **ActiveCampaign**. Cuando un contacto **compró**, la **última llamada contestada** con él antes de la venta (o ese mismo día) lleva una 🏆. Cuenta como venta un deal ganado con fecha de venta, el mismo criterio que 4Geeks Center.
+
+- **Dónde:** en «Resultado» (Llamadas) y en «Interés» (Análisis). Al pasar el ratón: *«Vendida: compró el 27-nov · 4.500 €»*.
+- **Si habló varias veces**, solo la última lleva la copa. Las llamadas de después de vender ya son de alumno y no la llevan.
+- **Filtro «Con venta 🏆»** en Llamadas, y `resultado: "vendidas"` en el MCP. Cada llamada trae su `venta` (fecha e importe) en el MCP y en el JSON del análisis.
+
+---
+
+## 🎯 Origen del lead y calidad por fuente
+
+### De dónde sale
+
+- **ActiveCampaign, en solo lectura.**
+  - La primera vez se bajan los deals del pipeline de España y sus contactos.
+  - Después, cada 10 minutos, solo lo que cambió, y una vez por semana todo, para limpiar.
+  - Va despacio a propósito (2,5 peticiones/s como mucho) para no comerse el límite de la cuenta.
+- **Campos por nombre, no por id.** `utm_source`, `utm_medium`, `utm_campaign`… se buscan por su nombre. De la URL de llegada solo se guarda dónde se vio el anuncio, nunca la URL entera ni el `gclid`.
+- **El cruce con las llamadas** se hace por los últimos 9 dígitos del teléfono.
+- **Respaldo:** sin credenciales del CRM, se lee de la base de **4Geeks Center** (usuario de solo lectura) y, si tampoco hay, de la hoja S2L del CRM. Si la fuente falla, se quedan los últimos datos buenos.
+
+### Los canales
+
+Son **los mismos que en los paneles de 4Geeks Center**, así que las cifras cuadran con él:
+
+| De pago | IAs | Social orgánico | Otros |
+|---|---|---|---|
+| Google Ads · Meta Ads · TikTok Ads · LinkedIn Ads · Bing Ads · **YouTube Ads** | ChatGPT · Perplexity · Gemini · Claude · Copilot · Grok · DeepSeek | TikTok · Instagram · Facebook · LinkedIn · Otros · **YouTube orgánico** | Google My Business · Eventos · Referral · SEO · **Probable SEO / GEO** |
+
+- **YouTube, aparte a propósito.** El Center no lo separa.
+  - Un lead de Google Ads es de **YouTube Ads** si el anuncio se mostró en YouTube (la red y el sitio que Google Ads deja en la URL de llegada) o si la campaña es de vídeo.
+  - Uno con origen o `utm_source` de YouTube es de **YouTube orgánico**.
+- **«Probable SEO / GEO».** Es lo que el Center contaría como SEO **sin ninguna pista**: el CRM no distingue buscadores, respuestas de IA, tráfico directo ni boca a boca. Si la regla del Center no reconoce el `utm_campaign` pero `utm_source / utm_medium` sí dicen algo (`bing / cpc`, `fb / paid_social`, `ORGig / bio`), manda eso.
+- **Las importaciones en bloque** van aparte, fuera de los totales. Son los días con cientos de deals nuevos para contactos que ya existían, que no son leads de ese día. Se prefiere siempre el deal con origen claro.
+
+### En el panel
+
+- **Llamadas:**
+  - la campaña sale debajo de la fuente;
+  - al elegir una fuente, un segundo filtro con sus campañas;
+  - **«Origen en el CRM»** filtra por `utm_source / utm_medium` tal cual los guarda ActiveCampaign.
+- **Fuentes:** la calidad de los leads que **entraron en el periodo** (una cohorte, por defecto 30 días), por fuente y, debajo, **por campaña**:
+
+  | Contacto | Resultado | Por qué se pierden |
+  |---|---|---|
+  | Contactados · conversaciones ≥ 5 min · mediana hasta la 1.ª llamada | Ofertas · ventas · conversión · facturación | Datos falsos · «no contesta» · motivo principal · objeción de la IA |
+
+  Cada campaña enlaza a sus llamadas. La tabla cabe entera en un portátil, sin desplazar a los lados, y respeta la selección de comerciales.
+
+---
+
+## 🧠 El servidor MCP
 
 Un servidor **MCP** (Streamable HTTP) en `/mcp` para preguntarle a la IA por las llamadas en lenguaje natural. Es de solo lectura, con los permisos de cada persona y cada consulta registrada.
 
@@ -156,7 +374,7 @@ flowchart LR
 | **Claude Code** | `claude mcp add --transport http --scope user ringover https://<tu-dominio>/mcp` y después `/mcp` para iniciar sesión |
 | **Cursor y otros** | Token personal desde el panel (IA → Tokens) en la cabecera `Authorization: Bearer …` |
 
-La pantalla **IA** del panel tiene las cuatro pestañas (Conectar, Tokens, Actividad, Consumo) con los pasos, los comandos listos para copiar y el catálogo en vivo de herramientas.
+La pantalla **IA** del panel tiene cuatro pestañas (Conectar, Tokens, Actividad, Consumo), con los pasos, los comandos listos para copiar y el catálogo en vivo de herramientas.
 
 ### Herramientas
 
@@ -166,8 +384,8 @@ La pantalla **IA** del panel tiene las cuatro pestañas (Conectar, Tokens, Activ
 | `evolucion` | Serie por día, semana o mes (hasta 400 días) | ✓ |
 | `comparar` | Dos periodos cualesquiera, frente a frente | ✓ |
 | `ranking` | Comerciales ordenados por cualquier métrica | ✓ |
-| `llamadas` | Listado con filtros: tipo, resultado, duración y teléfono | ✓ |
-| `historial_numero` | Todas las llamadas con un teléfono y su primera conversación | |
+| `llamadas` | Listado con filtros: tipo, resultado (también `vendidas`), duración, teléfono, fuente, campaña y origen en el CRM; cada llamada con su fuente, campaña y venta | ✓ |
+| `historial_numero` | Todas las llamadas con un teléfono, su primera conversación y su lead en el CRM | |
 | `jornada` | El día de un comercial: tramos conectado y huecos de 30 min sin llamar | |
 | `estado_ahora` | Quién está conectado, en llamada o en «no molestar» | ✓ |
 | `comerciales` | Lista de comerciales | |
@@ -177,17 +395,17 @@ La pantalla **IA** del panel tiene las cuatro pestañas (Conectar, Tokens, Activ
 | `mejores_horas` | Tasa de contacto por día de la semana y hora | ✓ |
 | `comparar_comerciales` | Varios comerciales lado a lado, con ratios | ✓ |
 | `informe` | Informe diario o semanal en Markdown, listo para Slack o un email | ✓ |
-| `analisis_llamadas` | 🎙️ El JSON de cada llamada analizada por la IA, con filtros por nota, tema u objeción | ✓ |
+| `analisis_llamadas` | 🎙️ El JSON de cada llamada analizada, con filtros por nota, tema u objeción | ✓ |
 | `objeciones_y_temas` | 🎙️ Lo agregado: objeciones más frecuentes con ejemplos, temas, notas por fase y por comercial | ✓ |
-| `calidad_por_fuente` | 📈 Calidad de los leads por fuente: contacto, oferta, ventas, conversión, facturación, pérdidas y nota de la IA | ✓ |
-| `escuchar_llamada` | 🎧 Responde a una pregunta sobre una llamada («¿le dio el precio?») o da su transcripción de Ringover con quién habla y en qué minuto; con el enlace para oírla en el panel | |
+| `calidad_por_fuente` | 📈 Calidad de los leads por fuente y por campaña: contacto, oferta, ventas, conversión, facturación, pérdidas y nota de la IA | ✓ |
+| `escuchar_llamada` | 🎧 Responde a una pregunta sobre una llamada («¿le dio el precio?») leyendo su transcripción, o la devuelve con quién habla y en qué minuto; con el enlace para oírla | |
 
 **Prompts** (aparecen como comandos en Claude): `/informe_diario`, `/informe_semanal`, `/revisar_comercial`, `/revisar_grupo`, `/coaching_llamadas` y `/seguimientos`.
 
 **Pensado para que la IA no se equivoque**
 
 - **Atajos de fecha** (`hoy`, `ayer`, `esta_semana`, `semana_pasada`, `este_mes`, `mes_pasado`, `ultimos_7_dias`, `ultimos_30_dias`): la IA no calcula fechas a mano. Además, las instrucciones del servidor le dicen qué día es hoy.
-- **Cifras crudas y legibles** a la vez (`tiempo_en_llamada_s` y `"5 h 54 min"`) en JSON compacto, que ahorra en torno a un 30 % de contexto.
+- **Cifras crudas y legibles** a la vez (`tiempo_en_llamada_s` y `"5 h 54 min"`), en JSON compacto que ahorra en torno a un 30 % de contexto.
 - **Errores que se corrigen solos:** fechas imposibles, rangos al revés o un comercial que no existe devuelven un mensaje claro que nombra el problema.
 
 ### Seguridad del MCP
@@ -197,79 +415,15 @@ La pantalla **IA** del panel tiene las cuatro pestañas (Conectar, Tokens, Activ
 - **Límites por token:** 60 consultas por minuto y 2.000 al día (configurables).
 - **Registro** de cada llamada (herramienta, argumentos, latencia, tamaño y resultado) durante 180 días, con pantallas de Actividad y Consumo.
 
----
+### 👥 Selección de comerciales
 
-## 👥 Selección de comerciales
-
-Para mirar a **varios comerciales a la vez**, en el panel y en la IA.
-
-- **En el panel:** el botón **«Todo el equipo»**, junto a las fechas, abre un buscador con casillas (sin tildes: «lucia» encuentra a Lucía). Primero salen los activos y aparte los que no llaman. Cifras, comparación, tabla, gráficos y «Ahora mismo» pasan a ser solo de ellos.
-- **En la URL:** `?comerciales=101,103` (el `0` son las llamadas sin asignar). Se comparte con un enlace, se mantiene al cambiar de pantalla y el navegador recuerda la última selección.
-- **En la IA:** el parámetro `comerciales` admite nombres, emails o ids en las 13 herramientas marcadas con 👥, y el prompt `/revisar_grupo` analiza un grupo de una vez. Si un nombre no existe, el error dice cuál.
-
----
-
-## 🎙️ Análisis de cada llamada con IA
-
-**Ringover ya transcribe las llamadas** (canal por canal: comercial y cliente, con el segundo de cada frase). Cada 15 minutos la app trae las transcripciones nuevas (la primera vez, las de 90 días) y **todas las llamadas contestadas que la tienen, también las cortas** (buzón, «ahora no puedo»…), se analizan solas: un modelo de IA **lee el texto** y devuelve un JSON validado con este esquema:
-
-```jsonc
-{
-  "version": 1,
-  "llamada": { "id": 7731, "fecha": "2026-10-20T10:12:05+02:00", "comercial": "Lucía Martín", "comercial_id": 101,
-               "contacto": "+34 600 11 12 22", "contacto_numero": "34600111222", "call_id": "…", "sentido": "saliente", "nueva": true },
-  "duracion": { "conversacion_s": 512, "conversacion": "8 min 32 s", "total_s": 540 },
-  "conversacion_real": true,
-  "resumen": "Interesada en el bootcamp de datos; le preocupa el precio.",
-  "interes_estudiante": "alto",
-  "objeciones": [
-    { "categoria": "precio", "detalle": "Le parece caro", "cita": "es mucho dinero para mí ahora",
-      "respuesta_vendedor": "Explicó la financiación a 12 meses", "resuelta": true }
-  ],
-  "discurso_vendedor": {
-    "resumen": "Preguntó por su situación y presentó el programa con casos reales.",
-    "argumentos": ["empleabilidad", "mentoría 1:1"],
-    "fases": ["apertura", "descubrimiento", "presentacion", "cierre"],
-    "siguiente_paso": "Enviar el plan de pagos y llamar el jueves",
-    "puntos_fuertes": ["Buenas preguntas abiertas"], "a_mejorar": ["Cerrar con fecha concreta"]
-  },
-  "calificacion": { "nota": 7.5, "apertura": 8, "descubrimiento": 7, "presentacion": 8,
-                    "manejo_objeciones": 7, "cierre": 6, "justificacion": "Buena conversación, cierre algo débil." },
-  "temas": ["financiación", "salidas profesionales", "horarios del bootcamp"],
-  "analisis": { "modelo": "google/gemini-3.5-flash-lite", "fecha": "…", "coste_usd": 0.011 }
-}
-```
-
-```mermaid
-flowchart LR
-  RO["☎️ Ringover<br/>transcripción por canal"] -->|"cada 15 min"| T["📝 Comercial / Cliente<br/>con su minuto"]
-  T --> AI["🤖 Modelo de texto<br/>vía OpenRouter"]
-  AI -->|"JSON estricto + Zod"| N["🏷️ Normalización<br/>temas y objeciones"]
-  N --> DB[("SQLite")]
-  DB --> P["📊 Panel · Análisis"] & M["🧠 MCP"] & API["🔌 API del CRM"]
-```
-
-- **Una sola petición por llamada, con texto:** la transcripción ya la hace Ringover (incluida en su licencia), así que la IA solo lee. El comercial se reconoce por canal (en las salientes va en el 1 y en las entrantes en el 0) y, si el texto deja claro quién se presenta como de 4Geeks, manda eso. Con `ANALYSIS_SOURCE=audio` se vuelve a escuchar la grabación (las de más de ~25 minutos se trocean por fotogramas MP3).
-- **Barato:** leyendo texto con Gemini 3.5 Flash Lite sale a décimas de céntimo por llamada (unos pocos dólares al mes para todo el equipo). Hay topes diarios de llamadas y de gasto (`ANALYSIS_MAX_PER_DAY`, `ANALYSIS_MAX_USD_PER_DAY`), y un modelo de reserva si el primero falla.
-- **Privado:** solo se usan proveedores que **no conservan los datos ni entrenan con ellos** (`data_collection: deny`); las transcripciones se guardan 90 días y la grabación no se guarda; las citas no llevan teléfonos, emails ni datos de pago.
-- **Normalizado para comparar:** las objeciones van en 14 categorías fijas (precio, financiación, falta de tiempo, nivel previo, encontrar trabajo, lo tiene que consultar…) y los temas pasan por un **catálogo que la IA reutiliza** (minúsculas, sin tildes en la clave y singular = plural), así que «Financiaciones» y «financiación» cuentan como el mismo tema.
-- **La misma rúbrica para todas:** nota de 0 a 10 por fase (apertura, detección de necesidades, presentación, manejo de objeciones y cierre) y una global. Sin conversación real (buzón, número equivocado), no hay nota.
-- **Resiliente:** reintentos con espera, cortacircuitos, corrección automática si el JSON no cumple el esquema y hasta 3 intentos por llamada.
-
-En el panel, **Análisis** reúne la nota media y por fase, las objeciones más frecuentes (y cuántas se resolvieron), los temas, la nota por comercial y la lista de llamadas con su análisis completo y su JSON, que se puede **descargar** por día o periodo. En **Llamadas** y en la ficha de cada comercial, la nota de la IA abre el análisis de esa llamada.
-
-### 🎧 Escuchar las llamadas
-
-- **En la app:** cada llamada con grabación tiene ▶. Suena en una barra fija abajo que sigue mientras cambias de pantalla, con ±10 s, barra para saltar a cualquier minuto y velocidad hasta 2×. El audio va **directo del CDN de Ringover al navegador**: el servidor no lo descarga ni lo guarda. Ringover conserva las grabaciones unos 12 meses.
-- **Por MCP:** las llamadas traen un enlace `escuchar` que abre esa llamada en el reproductor del panel, y la herramienta `escuchar_llamada` contesta preguntas leyendo la **transcripción de Ringover** (o la devuelve tal cual, sin coste). Si una llamada no la tiene, la IA escucha la grabación. En la ficha de análisis de cada llamada, el apartado «Transcripción» la enseña con quién habla y en qué minuto.
-
-### 🎯 Fuente del lead
-
-El origen de cada contacto sale **directamente del CRM (ActiveCampaign)**, en solo lectura: la primera vez se bajan los deals del pipeline de España y sus contactos; después, cada 10 minutos, solo lo que cambió (y una vez por semana todo, para limpiar). Los campos se buscan por su nombre (`utm_source`, `utm_medium`…), no por un id fijo, y de la URL de llegada solo se guarda dónde se vio el anuncio. Va despacio a propósito (2,5 peticiones/s como mucho) para no comerse el límite de la cuenta, que comparte el Center. Sin credenciales del CRM, se lee de la base de **4Geeks Center** (cada 15 minutos). Cada llamada se cruza con su deal por los últimos 9 dígitos del teléfono. Los canales son **los mismos que en los paneles del Center** (Google Ads, Meta Ads, TikTok Ads, LinkedIn Ads, Bing Ads, IA · ChatGPT / Perplexity / Gemini / Claude / Copilot…, social orgánico por red, YouTube, Google My Business, eventos, referral y SEO), así que las cifras cuadran con él. Con una excepción a propósito: **YouTube**, que el Center no separa. Un lead de Google Ads va a **YouTube Ads** si el anuncio se mostró en YouTube (la red y el sitio que Google Ads deja en la URL de llegada) o si la campaña es de vídeo; y uno con origen o `utm_source` de YouTube, a **YouTube orgánico**. Lo que el Center cuenta como SEO **sin ninguna pista** (sin origen o con uno que no reconoce) va como **«Probable SEO / GEO»**: el CRM no distingue buscadores, respuestas de IA, tráfico directo ni boca a boca. Se prefiere el deal con origen claro (una importación masiva no tapa la fuente real) y las **importaciones en bloque** van aparte, fuera de los totales: los días con más de 200 deals nuevos para contactos que ya existían (como la reimportación de 13.000 deals del 16-oct-2026; un día normal hay 3) o, en la hoja, con más de 1.000 altas sin origen. Si el Center no responde, se quedan los últimos datos buenos. Sin acceso al Center, se puede usar la hoja S2L del CRM como respaldo.
-
-### 📈 Calidad por fuente
-
-La pantalla **Fuentes** compara las fuentes con los leads que **entraron en el CRM en el periodo** (una cohorte, por defecto 30 días) y lo que pasó con ellos: cuántos se llamaron y se contactaron, cuántos tuvieron una conversación de 5 minutos o más, la mediana de tiempo hasta la primera llamada, cuántos recibieron oferta, ventas, conversión y facturación, cuántos se perdieron por datos falsos o por no contestar, el motivo de pérdida más frecuente y lo que dijo la IA (nota media y objeción principal). Debajo de cada fuente sale su **desglose por campaña** con las mismas columnas (con el nombre de la campaña en el Center o su id) y, en lo que no es de pago, por el origen que trae el Center (bio de Instagram, formulario de la web…), que es lo que deja ver qué hay dentro de «Probable SEO / GEO»; cada campaña enlaza a sus llamadas. La tabla cabe entera en un portátil, sin desplazar a los lados. En **Llamadas** (y en **Análisis**) la campaña sale debajo de la fuente, y al elegir una fuente aparece un segundo filtro con sus campañas. Otro filtro, **«Origen en el CRM»**, filtra por `utm_source / utm_medium` tal cual los guarda ActiveCampaign, y la ficha del número lo enseña. Respeta la selección de comerciales. Avisa si el CRM lleva días sin datos nuevos.
+- **En el panel:**
+  - El botón **«Todo el equipo»**, junto a las fechas, abre un buscador con casillas (sin tildes: «lucia» encuentra a Lucía).
+  - Cifras, comparación, tabla, gráficos y «Ahora mismo» pasan a ser solo de ellos.
+- **En la URL:** `?comerciales=101,103` (el `0` son las llamadas sin asignar). Se comparte con un enlace y el navegador recuerda la última selección.
+- **En la IA:**
+  - Las herramientas marcadas con 👥 aceptan un grupo de comerciales (nombres, emails o ids).
+  - `/revisar_grupo` analiza un grupo de una vez.
 
 ---
 
@@ -283,8 +437,9 @@ La pantalla **Fuentes** compara las fuentes con los leads que **entraron en el C
 | `GET /api/v1/analisis?actualizado_desde=2026-10-20T00:00:00Z` | **Solo lo nuevo** desde ese momento, en orden. La respuesta trae `siguiente`: mándalo en la próxima petición |
 | `GET /api/v1/analisis/numero/34600111222` | Todas las llamadas analizadas con un contacto (cualquier formato de teléfono) |
 | `GET /api/v1/analisis/{id}` | Una llamada |
+| `GET /api/v1/transcripcion/{id}` | La transcripción de una llamada: `[m:ss] Comercial/Cliente: …` |
 | `GET /api/v1/analisis/resumen?desde=…&hasta=…` | Objeciones, temas y notas agregados de un periodo |
-| `GET /api/v1/fuentes?desde=…&hasta=…` | Calidad de los leads por fuente (cohorte del periodo; por defecto, 30 días) |
+| `GET /api/v1/fuentes?desde=…&hasta=…` | Calidad de los leads por fuente y campaña (cohorte del periodo; por defecto, 30 días) |
 | `GET /api/v1/comerciales` | Los comerciales, con id, nombre y si están activos |
 
 Filtros: `comerciales` (nombres, emails o ids separados por comas), `nota_min`, `nota_max`, `tema`, `objecion` y `limite` (hasta 1000).
@@ -295,6 +450,33 @@ curl -H "Authorization: Bearer $TOKEN" "https://ringover.duckdns.org/api/v1/anal
 
 ---
 
+## 💶 Cuánto cuesta
+
+| Pieza | Coste |
+|---|---|
+| Transcripciones | **0 €**: las hace Ringover y van incluidas en su licencia |
+| Análisis con IA | Décimas de céntimo por llamada: de ~0,1 céntimos (una de 20 s) a ~0,4 céntimos (más de 5 min). Para un equipo de ventas, **unos pocos dólares al mes** |
+| Preguntas por MCP sobre una llamada | Céntimos de céntimo: se lee el texto, no se escucha el audio |
+| Servidor | Un proceso de Node con SQLite: cabe en cualquier VPS pequeño |
+
+Los topes diarios de llamadas y de gasto (`ANALYSIS_MAX_PER_DAY`, `ANALYSIS_MAX_USD_PER_DAY`) impiden sustos: al llegar, el análisis espera al día siguiente.
+
+---
+
+## 🧭 De dónde sale cada dato
+
+| Dato | Fuente | Cada cuánto |
+|---|---|---|
+| Llamadas, grabaciones y usuarios | Ringover API v2 | 3 min en horario de oficina |
+| Presencia (conectado, en llamada…) | Ringover API v2 (la mide la app) | Cada minuto |
+| Transcripciones | Ringover API v2 (`/transcriptions`) | Cada 15 min |
+| Origen del lead, curso, oferta, venta y motivo de pérdida | ActiveCampaign API v3 | Cada 10 min (solo lo que cambia) |
+| Nombre y canal de cada campaña de anuncios | 4Geeks Center (mapa de gasto) | Con cada lectura del CRM |
+| Análisis (objeciones, nota, temas) | IA vía OpenRouter, leyendo la transcripción | Cada 5 min |
+| Inicio de sesión y permisos | Google Workspace · 4Geeks Center | Al entrar |
+
+---
+
 ## 🏗️ Arquitectura
 
 Una sola aplicación de **TypeScript**: un servidor **Hono** sirve la API, el MCP, el OAuth y el panel **React** compilado, sobre una base **SQLite** en un único fichero.
@@ -302,17 +484,20 @@ Una sola aplicación de **TypeScript**: un servidor **Hono** sirve la API, el MC
 ```mermaid
 flowchart LR
   subgraph Fuentes
-    RO["☎️ Ringover API v2<br/>llamadas · usuarios · presencia"]
+    RO["☎️ Ringover API v2<br/>llamadas · usuarios · presencia<br/>transcripciones"]
+    AC["🗂️ ActiveCampaign<br/>deals · contactos · UTM"]
+    CT["🏢 4Geeks Center<br/>campañas · login · permisos"]
     GG["🔑 Google Workspace<br/>OIDC"]
-    CT["🏢 4Geeks Center<br/>login y permisos"]
+    OR["🤖 OpenRouter<br/>Gemini Flash-Lite"]
   end
 
   subgraph App["Ringover 4Geeks · Node 22"]
-    CLI["Cliente Ringover<br/>2 req/s · reintentos · cortacircuitos"]
-    SYN["Sincronización<br/>llamadas · presencia · histórico"]
+    CLI["Clientes con cola<br/>y reintentos"]
+    SYN["Sincronización<br/>llamadas · presencia · histórico<br/>transcripciones · CRM"]
     DB[("SQLite WAL<br/>node:sqlite")]
-    QRY["Consultas<br/>métricas · señales · seguimientos"]
-    API["API del panel<br/>/api/*"]
+    ANA["Analizador<br/>JSON estricto + Zod"]
+    QRY["Consultas<br/>métricas · señales · fuentes · ventas"]
+    API["API del panel y del CRM"]
     MCP["Servidor MCP<br/>/mcp + OAuth 2.1"]
     WEB["Panel React<br/>+ landing prerenderizada"]
   end
@@ -320,37 +505,46 @@ flowchart LR
   subgraph Personas
     EQ["🧑‍💼 Equipo<br/>navegador"]
     IA["🤖 Claude · ChatGPT · Cursor"]
+    CRM["🗂️ CRM"]
   end
 
-  RO --> CLI --> SYN --> DB --> QRY
-  QRY --> API & MCP
+  RO & AC & CT --> CLI --> SYN --> DB
+  DB <--> ANA <--> OR
+  DB --> QRY --> API & MCP
   GG & CT -.->|sesión| API
   API --> WEB --> EQ
+  API --> CRM
   MCP <--> IA
 ```
 
 **Decisiones de diseño**
 
-- **Una sola fuente de verdad.** Las definiciones de métricas, días y comparaciones están en `src/shared/` y las usan igual el servidor, el panel y el MCP. La batería de aceptación comprueba que todas las herramientas dan las mismas cifras.
+- **Una sola fuente de verdad.** Las definiciones de métricas, días, canales, campañas y ventas están en un solo sitio (`src/shared/` y una función SQL cada una) y las usan igual el servidor, el panel, la API y el MCP. La batería de aceptación comprueba que todas las herramientas dan las mismas cifras.
 - **SQLite con WAL** (`node:sqlite`, sin dependencias nativas): un fichero, migraciones versionadas y consultas en milisegundos.
-- **Un cliente de Ringover resiliente:** cola a 2 peticiones por segundo, timeout, reintentos con espera exponencial y aleatoria, respeto de `Retry-After` y un cortacircuitos que pausa las llamadas a la API si falla varias veces seguidas.
+- **Clientes resilientes** para Ringover, ActiveCampaign y OpenRouter:
+  - cola con ritmo fijo y timeout;
+  - reintentos con espera exponencial y aleatoria (respetando `Retry-After` en Ringover);
+  - en Ringover y OpenRouter, un cortacircuitos que pausa las llamadas si la API falla varias veces seguidas.
 - **«Nueva» se recalcula de forma incremental:** solo para los números que han cambiado, y respetando el histórico anterior importado.
-- **Validación en todos los límites** con Zod: variables de entorno, respuestas de Ringover, peticiones de la API y argumentos del MCP.
+- **Validación en todos los límites** con Zod: variables de entorno, respuestas de Ringover y del CRM, JSON de la IA, peticiones de la API y argumentos del MCP.
 - **Sin librerías de gráficos ni de rutas:** SVG propios y un router mínimo, para que el panel cargue rápido.
 
 ---
 
-## 🔄 Sincronización con Ringover
+## 🔄 Sincronización
 
 | Tarea | Frecuencia |
 |---|---|
 | Llamadas | Cada **3 minutos** de 7 a 22 h (hora de Madrid) y cada 30 minutos fuera de ese horario. También a mano, con el botón ↻ del panel |
 | Repaso de los últimos días | Cada noche a las 3 h, porque estados y grabaciones cambian después de la llamada |
 | Presencia (conectado, en llamada, «no molestar») | Cada **minuto**. Ringover no guarda el histórico, así que lo mide la app |
+| Transcripciones | Cada **15 minutos**, de la más reciente hacia atrás hasta lo ya visto. La primera vez, 90 días |
+| Origen del lead (CRM) | Cada **10 minutos**, solo lo que cambió; todo, una vez por semana |
+| Análisis con IA | Cada **5 minutos**, las llamadas con transcripción nueva |
 | Usuarios | Cada 6 horas |
 | Histórico | Al arrancar, hacia atrás en ventanas de 14 días hasta el límite de Ringover (unos 12 meses). Si se corta, retoma donde lo dejó |
 
-Para medir el tiempo conectado, la clave de la API necesita el permiso **Monitoring**. Si falta, el panel lo avisa.
+Para medir el tiempo conectado, la clave de Ringover necesita el permiso **Monitoring**. Si falta, el panel lo avisa.
 
 ---
 
@@ -361,7 +555,8 @@ Para medir el tiempo conectado, la clave de la API necesita el permiso **Monitor
 | **Entrar** | Con **Google Workspace** (OIDC con código, PKCE y nonce; solo el dominio permitido y la lista de acceso) o con la cuenta de **4Geeks Center** (mismos permisos que allí) |
 | **Quién entra** | Admins fijos por configuración, más una lista que los admins gestionan en **/usuarios**. Quitar a alguien cierra sus sesiones y revoca sus tokens |
 | **Sesiones** | Cookie `HttpOnly` y `Secure`, revisadas cada 5 minutos. La app **no guarda contraseñas** |
-| **Escritura** | Ninguna: ni el panel ni la IA pueden cambiar nada en Ringover |
+| **Escritura** | Ninguna: ni el panel ni la IA pueden cambiar nada en Ringover ni en el CRM |
+| **Datos de llamadas** | Las transcripciones se guardan 90 días; las grabaciones, nunca (el audio va del CDN de Ringover al navegador). A la IA solo llega texto, y solo a proveedores que no lo conservan |
 | **Cabeceras** | Cabeceras de seguridad, comprobación de origen en cada `POST`, límite de intentos de login y `noindex` en todo lo privado |
 | **Secretos** | Solo en el `.env` del servidor. Ni claves ni emails reales en el repositorio |
 | **LOPD y cookies** | Aviso legal, privacidad (RGPD y LOPDGDD) y cookies. Solo hay cookies técnicas, sin analítica ni publicidad. Las solicitudes guardan la versión de la política aceptada y se borran solas a los 2 años |
@@ -379,7 +574,7 @@ Quien entra sin sesión ve una **página de producto** para cualquier equipo que
 
 ---
 
-## ⚡ Arranque en local
+## 🚀 Arranque en local
 
 Requisitos: **Node 22** (ver `.nvmrc`).
 
@@ -395,7 +590,12 @@ node --import tsx scripts/seed-demo.ts
 npm run dev
 ```
 
-`seed-demo.ts` crea `data/demo.db` con un mes de llamadas, presencia y uso del MCP de un equipo ficticio. `npm run dev` arranca tres procesos: un **4Geeks Center y un Google simulados**, la **API** y el **panel** en http://localhost:5173.
+`seed-demo.ts` crea `data/demo.db` con un equipo ficticio:
+- un mes de llamadas, presencia y uso del MCP;
+- leads con su fuente y campaña, y ventas;
+- análisis con IA y transcripciones.
+
+`npm run dev` arranca tres procesos: un **4Geeks Center y un Google simulados**, la **API** y el **panel** en http://localhost:5173.
 
 Para entrar, usa `demo@4geeks.test` con la contraseña `demo`, o pulsa «Continuar con Google» (el Google simulado entra como el admin de la demo).
 
@@ -408,20 +608,20 @@ Todas las variables se validan al arrancar con Zod ([`src/server/config.ts`](src
 | Grupo | Variables |
 |---|---|
 | App | `PORT`, `HOST`, `DB_PATH`, `STATIC_DIR`, `PUBLIC_URL`, `COOKIE_SECURE`, `SYNC_ENABLED` |
-| Ringover | `RINGOVER_API_KEY`, `RINGOVER_BASE_URL` |
+| Ringover | `RINGOVER_API_KEY`, `RINGOVER_BASE_URL`, `TRANSCRIPTS_BACKFILL_DAYS` |
 | 4Geeks Center | `CENTER_URL`, `CENTER_PUBLIC_URL`, `CENTER_CALLS_SLUG`, `SSO_CLIENT_ID` |
 | Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_DOMAIN` |
 | Acceso | `ADMIN_EMAILS` |
 | MCP | `MCP_TOKEN` (token heredado de configuración), `MCP_RATE_PER_MIN`, `MCP_RATE_PER_DAY` |
 | Formulario | `BREVO_API_KEY`, `LEADS_TO`, `LEADS_FROM`, `LEADS_FROM_NAME` |
-| Origen del lead | `AC_API_URL`, `AC_API_KEY`, `CRM_SYNC_MIN` (el CRM, solo lectura) · `CENTER_DB_URL` (base del Center, usuario de solo lectura: nombres de campañas, o el origen si no hay CRM), `CENTER_SYNC_MIN` · respaldo: `S2L_SHEET_ID`, `S2L_SHEET_TAB` (todo solo en el `.env` del servidor) |
-| Análisis con IA | `OPENROUTER_API_KEY` (sin ella, desactivado), `ANALYSIS_MODELS`, `ANALYSIS_SOURCE` (`transcripcion` o `audio`), `ANALYSIS_MIN_S`, `TRANSCRIPTS_BACKFILL_DAYS`, `ANALYSIS_MAX_PER_DAY`, `ANALYSIS_MAX_USD_PER_DAY`, `ANALYSIS_BACKFILL_DAYS` |
+| Origen del lead | **CRM:** `AC_API_URL`, `AC_API_KEY`, `CRM_SYNC_MIN` (solo lectura) · **Center:** `CENTER_DB_URL` (usuario de solo lectura; nombres de campañas, o el origen si no hay CRM), `CENTER_SYNC_MIN` · **respaldo:** `S2L_SHEET_ID`, `S2L_SHEET_TAB` |
+| Análisis con IA | `OPENROUTER_API_KEY` (sin ella, desactivado), `ANALYSIS_MODELS`, `ANALYSIS_SOURCE` (`transcripcion` o `audio`), `ANALYSIS_MIN_S`, `ANALYSIS_MAX_PER_DAY`, `ANALYSIS_MAX_USD_PER_DAY`, `ANALYSIS_BACKFILL_DAYS` |
 
-> Los emails reales (admins, destinatario y remitente del formulario) van **solo** en el `.env` del servidor. Sin `LEADS_TO`, las solicitudes se guardan igual, pero no se avisa por email.
+> Los secretos y los emails reales (admins, destinatario y remitente del formulario) van **solo** en el `.env` del servidor. Sin `LEADS_TO`, las solicitudes se guardan igual, pero no se avisa por email.
 
 ---
 
-## 🚀 Despliegue
+## 🚢 Despliegue
 
 ```mermaid
 flowchart LR
@@ -437,7 +637,11 @@ flowchart LR
 deploy/deploy.sh
 ```
 
-El script pasa `npm run check`, compila el panel (con la landing y las páginas legales prerenderizadas) y el servidor (esbuild), sube con `rsync`, instala dependencias, recarga PM2 y comprueba `/healthz`.
+El script hace esto:
+1. pasa `npm run check`;
+2. compila el panel (con la landing y las páginas legales prerenderizadas) y el servidor (esbuild);
+3. sube con `rsync` e instala dependencias;
+4. recarga PM2 y comprueba `/healthz`.
 
 | Elemento | En el servidor |
 |---|---|
@@ -447,7 +651,7 @@ El script pasa `npm run check`, compila el panel (con la landing y las páginas 
 | Base de datos | SQLite en `/opt/ringover/data` |
 | Secretos | `/opt/ringover/.env` (permisos 600, fuera del repositorio) |
 
-El primer despliegue se hace con `deploy/deploy.sh --primera`, que crea el `.env`, nginx y el proceso de PM2. `deploy/importar-clave.sh` trae la clave de Ringover sin que pase por el Mac.
+El primer despliegue se hace con `deploy/deploy.sh --primera`, que crea el `.env`, nginx y el proceso de PM2. `deploy/importar-clave.sh` (Ringover) y `deploy/importar-clave-ac.sh` (ActiveCampaign) copian las claves guardadas en 4Geeks Center al `.env`, sin que pasen por el Mac ni se muestren.
 
 ---
 
@@ -463,9 +667,9 @@ npm run test:e2e
 
 | Capa | Qué cubre |
 |---|---|
-| **Unitarios** (Vitest, 150) | Métricas y reglas de «nueva», periodos y horario de verano, presencia, cliente de Ringover (límite, reintentos, cortacircuitos), señales, selección de comerciales, **análisis con IA** (troceo de MP3, esquema estricto, corrección del JSON, llamadas largas, reintentos, topes de gasto, temas normalizados), **API del CRM**, **origen de los leads** (canales del Center), login con Google y Center, sesiones, tokens, OAuth, formulario y LOPD |
+| **Unitarios** (Vitest, 150) | Métricas y reglas de «nueva», periodos y horario de verano, presencia, clientes de Ringover y ActiveCampaign (límite, reintentos, cortacircuitos), señales, selección de comerciales, **transcripciones** (quién habla, importación incremental), **análisis con IA** (esquema estricto, corrección del JSON, llamadas largas, topes de gasto, temas normalizados, análisis desde el texto), **origen de los leads** (canales del Center, YouTube, importaciones en bloque, campañas), **ventas** (la copa en la última llamada), API del CRM, login con Google y Center, sesiones, tokens, OAuth, formulario y LOPD |
 | **Aceptación del MCP** (63 comprobaciones) | Con el cliente MCP oficial contra un servidor real: protocolo, las 19 herramientas, **coherencia entre herramientas** (el equipo es la suma de los comerciales y un grupo, la suma de sus miembros), validación, seguridad (401, CORS, OAuth) y rendimiento |
-| **E2E** (Playwright, 63) | Escritorio y móvil: landing, login, panel, selección de comerciales, análisis con IA (página, panel lateral y descarga del JSON), fuente del lead (ordenar, filtrar y desglose por campaña), reproductor de grabaciones y enlaces «escuchar», IA y tokens, usuarios, páginas legales, aviso de cookies y «nada se sale de la pantalla» de 320 a 1280 px |
+| **E2E** (Playwright, 63) | Escritorio y móvil: landing, login, panel, selección de comerciales, análisis con IA (página, ficha, transcripción y descarga del JSON), copa y filtro «Con venta», fuentes (ordenar, filtrar, campañas y origen en el CRM), reproductor y enlaces «escuchar», IA y tokens, usuarios, páginas legales, aviso de cookies y «nada se sale de la pantalla» de 320 a 1280 px |
 
 La batería de aceptación también corre contra producción:
 
@@ -473,7 +677,7 @@ La batería de aceptación también corre contra producción:
 node --import tsx scripts/mcp-acceptance.ts --url https://ringover.duckdns.org/mcp --token-file .env.mcp
 ```
 
-Y `scripts/mcp-prueba-ia.sh` pone a **Claude real** a responder preguntas usando solo el MCP y muestra qué herramientas eligió.
+`scripts/mcp-prueba-ia.sh` pone a **Claude real** a responder preguntas usando solo el MCP y muestra qué herramientas eligió.
 
 `npm run check` pasa **Biome** (lint y formato), **TypeScript** estricto y Vitest. El despliegue no sale si algo falla.
 
@@ -486,15 +690,16 @@ Con sesión del panel (cookie `rg_sid`):
 | Área | Endpoints |
 |---|---|
 | Sesión | `GET /api/auth/options`, `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/logout`, `/auth/google`, `/auth/center` |
-| Datos | `GET /api/overview`, `GET /api/agents`, `GET /api/agents/:id`, `GET /api/calls`, `GET /api/numbers/:number`, `GET /api/live`, `POST /api/sync` |
-| Análisis | `GET /api/analisis` (`&descargar=1` baja el JSON), `GET /api/analisis/resumen`, `GET /api/calls/:id/analisis` |
-| CRM (token) | `GET /api/v1/analisis`, `/api/v1/analisis/{id}`, `/api/v1/analisis/numero/{teléfono}`, `/api/v1/analisis/resumen`, `/api/v1/comerciales` |
+| Datos | `GET /api/overview`, `GET /api/agents`, `GET /api/agents/:id`, `GET /api/calls`, `GET /api/calls/:id`, `GET /api/calls/campanas`, `GET /api/calls/origenes`, `GET /api/numbers/:number`, `GET /api/live`, `POST /api/sync` |
+| Análisis | `GET /api/analisis` (`&descargar=1` baja el JSON), `GET /api/analisis/resumen`, `GET /api/calls/:id/analisis`, `GET /api/calls/:id/transcripcion` |
+| Fuentes | `GET /api/fuentes` |
+| CRM (token) | `GET /api/v1/analisis`, `/api/v1/analisis/{id}`, `/api/v1/analisis/numero/{teléfono}`, `/api/v1/analisis/resumen`, `/api/v1/transcripcion/{id}`, `/api/v1/fuentes`, `/api/v1/comerciales` |
 | IA | `GET /api/mcp/info`, `GET/POST /api/mcp/tokens`, `DELETE /api/mcp/tokens/:id`, `GET /api/mcp/log`, `GET /api/mcp/usage` |
 | Admin | `GET/POST /api/users`, `PATCH/DELETE /api/users/:email`, `GET /api/admin/leads` |
 | Público | `POST /api/leads`, `GET /healthz`, `/robots.txt`, `/sitemap.xml`, `/llms.txt` |
 | MCP y OAuth | `/mcp`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `POST /oauth/register`, `/oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke` |
 
-`/api/overview`, `/api/calls` y la mayoría de las herramientas del MCP aceptan un periodo (`from`/`to`) y una selección (`comerciales=101,103`).
+`/api/overview`, `/api/calls` y la mayoría de las herramientas del MCP aceptan un periodo (`from`/`to`) y una selección (`comerciales=101,103`). `/api/calls` acepta además `fuente`, `campana`, `origen`, `resultado` (`contestadas`, `no_contestadas`, `vendidas`) y `orden`.
 
 ---
 
@@ -502,23 +707,26 @@ Con sesión del panel (cookie `rg_sid`):
 
 ```text
 src/
-├── shared/            Métricas, fechas en hora de Madrid, formatos, tipos y datos legales (servidor + panel)
+├── shared/            Métricas, fechas en hora de Madrid, formatos, canales del lead, tipos y datos legales
 ├── server/
-│   ├── ringover/      Cliente de la API (límite, reintentos, cortacircuitos) y esquemas Zod
-│   ├── sync/          Llamadas, presencia, histórico y programador
-│   ├── queries/       Métricas, periodos y comparaciones, señales y seguimientos
+│   ├── ringover/      Cliente de la API de Ringover (límite, reintentos, cortacircuitos) y esquemas Zod
+│   ├── crm/           Cliente de solo lectura de ActiveCampaign
+│   ├── sync/          Llamadas, presencia, histórico, transcripciones, origen del lead (CRM, Center, hoja) y programador
+│   ├── queries/       Métricas, periodos, señales, análisis, fuentes, campañas, transcripciones y ventas
+│   ├── analysis/      Análisis con IA: OpenRouter, esquema, instrucciones, temas y troceo de MP3
 │   ├── auth/          Google, 4Geeks Center, sesiones, usuarios y tokens
-│   ├── analysis/      Análisis con IA: OpenRouter, troceo de MP3, esquema, instrucciones y temas
 │   ├── mcp/           Servidor MCP, OAuth 2.1 y registro de uso
+│   ├── transcripts.ts Quién habla en cada transcripción y su formato
 │   ├── leads.ts       Formulario de la landing (Brevo)
 │   └── app.ts         Rutas HTTP (Hono)
 └── web/
-    ├── pages/         Resumen, Llamadas, Comercial, IA, Usuarios, Landing y legales
-    ├── components/    Gráficos SVG, jornada, tabla del equipo, selector de comerciales…
+    ├── pages/         Resumen, Llamadas, Análisis, Fuentes, Comercial, IA, Usuarios, Landing y legales
+    ├── components/    Gráficos SVG, jornada, tablas, reproductor, ficha de análisis, selector de comerciales…
     └── styles/        Tokens de diseño, panel y landing
+docs/capturas/         Las capturas de este README (datos de la demo)
 scripts/               Demo, Center y Google simulados, prerender, aceptación del MCP
 tests/                 unit · integration · e2e
-deploy/                Despliegue, PM2, nginx e importación de la clave
+deploy/                Despliegue, PM2, nginx e importación de claves
 ```
 
 ---
