@@ -8,6 +8,7 @@ import type {
   DataStatus,
   DurationBucket,
   HourPoint,
+  LeadInfo,
   LiveState,
   LiveTeam,
   NumberHistory,
@@ -17,9 +18,11 @@ import type {
 } from "../../shared/api";
 import { contactKey } from "../../shared/format";
 import { CORTA_S, emptyMetrics, LARGA_S, type Metrics } from "../../shared/metrics";
+import { type CallCampaign, type LeadSource, SOURCES, type SourceKey } from "../../shared/sources";
 import { addDays, dayList, localDay, localToUtc, startOfWeek } from "../../shared/time";
 import { type DB, getState } from "../db";
 import { connectedSeconds } from "../sync/presence";
+import { campaignKeySql, campaignLabelSql, crmOriginSql, NO_CAMPAIGN } from "./campaigns";
 import { type ComparePeriod, comparePeriod, type Period, resolvePeriod } from "./period";
 
 /** user_id para las llamadas sin comercial (entrantes perdidas en centralita). */
@@ -449,9 +452,20 @@ export interface CallFilters {
   /** Selección de varios comerciales (se suma a `agent` si vienen los dos). */
   agents?: readonly number[];
   tipo?: "nuevas" | "antiguas";
-  resultado?: "contestadas" | "no_contestadas";
+  /** «vendidas»: llamadas a quien compró, hechas hasta el día de la venta. */
+  resultado?: "contestadas" | "no_contestadas" | "vendidas";
   duracion?: "mas15" | "menos5" | "entre5y15";
   numero?: string;
+  /** Fuente del lead; "ninguna" = llamadas sin deal en el CRM. */
+  fuente?: SourceKey | "ninguna";
+  /** Campaña del lead: su clave (de callCampaigns) o un trozo de su nombre. */
+  campana?: string;
+  campanaContiene?: string;
+  /** Origen tal cual en el CRM («google / cpc», de callOrigins) o un trozo de él. */
+  origen?: string;
+  origenContiene?: string;
+  /** Orden: más recientes primero (por defecto), más antiguas primero o por fuente. */
+  orden?: "fecha" | "fecha_asc" | "fuente";
   limit?: number;
   cursor?: string | null;
 }
@@ -471,6 +485,14 @@ type CallDbRow = {
   is_new: number;
   record_url: string | null;
   tags: string | null;
+  analyzed: number | null;
+  nota: number | null;
+  lead_source: string | null;
+  lead_campaign: string | null;
+  lead_created_ms: number | null;
+  lead_crm: string | null;
+  sale_won_ms: number | null;
+  sale_price: number | null;
 };
 
 const toItem = (r: CallDbRow, refs: Map<number, AgentRef>): CallItem => ({
@@ -488,10 +510,51 @@ const toItem = (r: CallDbRow, refs: Map<number, AgentRef>): CallItem => ({
   isNew: !!r.is_new,
   record: r.record_url,
   tags: r.tags ? (JSON.parse(r.tags) as string[]) : [],
+  analysis: r.analyzed ? { nota: r.nota } : null,
+  source: leadSourceOf(r.lead_source, r.lead_campaign, r.lead_created_ms, r.lead_crm),
+  sale: r.sale_won_ms ? { wonMs: r.sale_won_ms, price: r.sale_price } : null,
 });
 
+/**
+ * La venta de una llamada (para la copa): un deal ganado del mismo contacto (estado 1 con fecha de
+ * venta en el CRM) y esta es la ÚLTIMA llamada contestada a ese contacto hasta el día de la venta.
+ * Si habló más veces, las anteriores no la llevan; las de después de vender ya son de alumno.
+ * `c` es el alias de la llamada y `ld` el del deal.
+ */
+export function saleSql(c: string): string {
+  return `ld.contact_key = ${c}.contact_key AND ld.status = 'won' AND ld.won_ms IS NOT NULL
+    AND ${c}.is_answered = 1 AND ${c}.start_ms <= ld.won_ms + 86400000
+    AND NOT EXISTS (SELECT 1 FROM calls later WHERE later.contact_key = ${c}.contact_key AND later.internal = 0
+      AND later.is_answered = 1 AND later.start_ms > ${c}.start_ms AND later.start_ms <= ld.won_ms + 86400000)`;
+}
+const SALE_SQL = saleSql("calls");
+
 const CALL_COLS =
-  "cdr_id, start_ms, user_id, direction, is_answered, last_state, incall_s, total_s, ringing_s, contact_number, contact_name, is_new, record_url, tags";
+  "cdr_id, start_ms, user_id, direction, is_answered, last_state, incall_s, total_s, ringing_s, contact_number, contact_name, is_new, record_url, tags, lead_source, " +
+  `(SELECT ${campaignLabelSql("ld")} FROM lead_deals ld WHERE ld.deal_id = calls.lead_deal_id) AS lead_campaign, ` +
+  "(SELECT ld.created_ms FROM lead_deals ld WHERE ld.deal_id = calls.lead_deal_id) AS lead_created_ms, " +
+  `(SELECT ld.won_ms FROM lead_deals ld WHERE ${SALE_SQL} ORDER BY ld.won_ms LIMIT 1) AS sale_won_ms, ` +
+  `(SELECT ld.price FROM lead_deals ld WHERE ${SALE_SQL} ORDER BY ld.won_ms LIMIT 1) AS sale_price, ` +
+  `(SELECT ${crmOriginSql("ld")} FROM lead_deals ld WHERE ld.deal_id = calls.lead_deal_id) AS lead_crm, ` +
+  "(SELECT 1 FROM call_analyses ca WHERE ca.cdr_id = calls.cdr_id AND ca.status = 'ok') AS analyzed, " +
+  "(SELECT nota FROM call_analyses ca WHERE ca.cdr_id = calls.cdr_id AND ca.status = 'ok') AS nota";
+
+/** La fuente del lead tal y como la ve el panel. */
+export function leadSourceOf(
+  key: string | null,
+  campaign: string | null,
+  createdMs: number | null,
+  crm: string | null = null,
+): LeadSource | null {
+  if (!key || !(key in SOURCES)) return null;
+  return { key: key as SourceKey, label: SOURCES[key as SourceKey], campaign, dealCreatedMs: createdMs, crm };
+}
+
+/** Orden alfabético (por el nombre que se ve) para ordenar por fuente en SQL; sin fuente, al final. */
+const SOURCE_ORDER = `CASE lead_source ${Object.entries(SOURCES)
+  .sort((a, b) => a[1].localeCompare(b[1], "es"))
+  .map(([k], i) => `WHEN '${k}' THEN ${i}`)
+  .join(" ")} ELSE 999 END`;
 
 export function listCalls(db: DB, f: CallFilters, now = Date.now()): CallsPage {
   const p = resolvePeriod(f.from, f.to, now);
@@ -507,6 +570,7 @@ export function listCalls(db: DB, f: CallFilters, now = Date.now()): CallsPage {
   if (f.tipo === "antiguas") where.push("is_new = 0");
   if (f.resultado === "contestadas") where.push("is_answered = 1");
   if (f.resultado === "no_contestadas") where.push("is_answered = 0");
+  if (f.resultado === "vendidas") where.push(`EXISTS (SELECT 1 FROM lead_deals ld WHERE ${SALE_SQL})`);
   if (f.duracion === "mas15") where.push(`is_answered = 1 AND incall_s >= ${LARGA_S}`);
   if (f.duracion === "menos5") where.push(`is_answered = 1 AND incall_s < ${CORTA_S}`);
   if (f.duracion === "entre5y15")
@@ -522,6 +586,27 @@ export function listCalls(db: DB, f: CallFilters, now = Date.now()): CallsPage {
       params.push(`%${digits}%`);
     }
   }
+  if (f.fuente === "ninguna") where.push("lead_source IS NULL");
+  else if (f.fuente) {
+    where.push("lead_source = ?");
+    params.push(f.fuente);
+  }
+  if (f.campana) {
+    where.push(`lead_deal_id IN (SELECT deal_id FROM lead_deals ld WHERE ${campaignKeySql("ld")} = ?)`);
+    params.push(f.campana);
+  }
+  if (f.campanaContiene) {
+    where.push(`lead_deal_id IN (SELECT deal_id FROM lead_deals ld WHERE ${campaignLabelSql("ld")} LIKE ?)`);
+    params.push(`%${f.campanaContiene.replace(/[%_]/g, "")}%`);
+  }
+  if (f.origen) {
+    where.push(`lead_deal_id IN (SELECT deal_id FROM lead_deals ld WHERE ${crmOriginSql("ld")} = ?)`);
+    params.push(f.origen);
+  }
+  if (f.origenContiene) {
+    where.push(`lead_deal_id IN (SELECT deal_id FROM lead_deals ld WHERE ${crmOriginSql("ld")} LIKE ?)`);
+    params.push(`%${f.origenContiene.replace(/[%_]/g, "")}%`);
+  }
   const total = Number(
     (
       db.prepare(`SELECT COUNT(*) AS n FROM calls WHERE ${where.join(" AND ")}`).get(...params) as {
@@ -529,20 +614,44 @@ export function listCalls(db: DB, f: CallFilters, now = Date.now()): CallsPage {
       }
     ).n,
   );
-  if (f.cursor) {
+  const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
+  const orden = f.orden ?? "fecha";
+  const refs = agentRefs(db);
+
+  if (orden === "fuente") {
+    // Por fuente (y dentro, lo más reciente primero). Se pagina por posición.
+    const offset = f.cursor?.startsWith("o:") ? Math.max(0, Number(f.cursor.slice(2)) || 0) : 0;
+    const rows = db
+      .prepare(
+        `SELECT ${CALL_COLS} FROM calls WHERE ${where.join(" AND ")}
+         ORDER BY ${SOURCE_ORDER}, start_ms DESC, cdr_id DESC LIMIT ? OFFSET ?`,
+      )
+      .all(...params, limit + 1, offset) as unknown as CallDbRow[];
+    return {
+      items: rows.slice(0, limit).map((r) => toItem(r, refs)),
+      next: rows.length > limit ? `o:${offset + limit}` : null,
+      total,
+    };
+  }
+
+  const asc = orden === "fecha_asc";
+  if (f.cursor && !f.cursor.startsWith("o:")) {
     const [ms, id] = f.cursor.split(":").map(Number);
     if (Number.isFinite(ms) && Number.isFinite(id)) {
-      where.push("(start_ms < ? OR (start_ms = ? AND cdr_id < ?))");
+      where.push(
+        asc
+          ? "(start_ms > ? OR (start_ms = ? AND cdr_id > ?))"
+          : "(start_ms < ? OR (start_ms = ? AND cdr_id < ?))",
+      );
       params.push(ms as number, ms as number, id as number);
     }
   }
-  const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
+  const dir = asc ? "ASC" : "DESC";
   const rows = db
     .prepare(
-      `SELECT ${CALL_COLS} FROM calls WHERE ${where.join(" AND ")} ORDER BY start_ms DESC, cdr_id DESC LIMIT ?`,
+      `SELECT ${CALL_COLS} FROM calls WHERE ${where.join(" AND ")} ORDER BY start_ms ${dir}, cdr_id ${dir} LIMIT ?`,
     )
     .all(...params, limit + 1) as unknown as CallDbRow[];
-  const refs = agentRefs(db);
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
@@ -550,6 +659,13 @@ export function listCalls(db: DB, f: CallFilters, now = Date.now()): CallsPage {
     next: rows.length > limit && last ? `${last.start_ms}:${last.cdr_id}` : null,
     total,
   };
+}
+
+export function callById(db: DB, id: number): CallItem | null {
+  const r = db
+    .prepare(`SELECT ${CALL_COLS} FROM calls WHERE cdr_id = ? AND internal = 0`)
+    .get(id) as unknown as CallDbRow | undefined;
+  return r ? toItem(r, agentRefs(db)) : null;
 }
 
 export function numberHistory(db: DB, number: string): NumberHistory | null {
@@ -570,6 +686,49 @@ export function numberHistory(db: DB, number: string): NumberHistory | null {
     number: rows[0]?.contact_number ?? number.replace(/\D/g, ""),
     firstTalkMs: firstTalk.m,
     calls: rows.map((r) => toItem(r, refs)),
+    lead: leadInfo(db, key),
+  };
+}
+
+/** El deal principal de un contacto (con UTM antes que sin ella; el más reciente). */
+export function leadInfo(db: DB, key: string): LeadInfo | null {
+  const d = db
+    .prepare(
+      `SELECT source, ${campaignLabelSql("d")} AS campaign, ${crmOriginSql("d")} AS crm, created_ms, course, status, stage, offer,
+              offer_ms, won_ms, lost_reason, price, (SELECT COUNT(*) FROM lead_deals x WHERE x.contact_key = d.contact_key) AS deals
+       FROM lead_deals d WHERE d.contact_key = ? AND d.source IS NOT NULL
+       ORDER BY (d.source IN ('seo_probable', 'importacion')), d.created_ms DESC LIMIT 1`,
+    )
+    .get(key) as
+    | {
+        source: string;
+        campaign: string | null;
+        crm: string | null;
+        created_ms: number | null;
+        course: string | null;
+        status: string | null;
+        stage: string | null;
+        offer: string | null;
+        offer_ms: number | null;
+        won_ms: number | null;
+        lost_reason: string | null;
+        price: number | null;
+        deals: number;
+      }
+    | undefined;
+  if (!d) return null;
+  return {
+    source: leadSourceOf(d.source, d.campaign, d.created_ms, d.crm),
+    course: d.course,
+    status: d.status,
+    stage: d.stage,
+    offer: d.offer,
+    offerMs: d.offer_ms,
+    wonMs: d.won_ms,
+    lostReason: d.lost_reason,
+    price: d.price,
+    createdMs: d.created_ms,
+    deals: Number(d.deals),
   };
 }
 
@@ -676,3 +835,48 @@ export function agentOptions(db: DB, now = Date.now()): AgentOption[] {
 }
 
 export { comparePeriod, resolvePeriod };
+
+/** Campañas de una fuente con llamadas en el periodo (para el filtro de Llamadas), de más a menos. */
+export function callCampaigns(
+  db: DB,
+  f: { from: string; to: string; fuente: SourceKey; agents?: readonly number[] },
+  now = Date.now(),
+): CallCampaign[] {
+  const p = resolvePeriod(f.from, f.to, now);
+  const u = userWhere(f.agents?.length ? f.agents : undefined, "c.user_id");
+  const rows = db
+    .prepare(
+      `SELECT ${campaignKeySql("ld")} AS clave, ${campaignLabelSql("ld")} AS nombre, COUNT(*) AS llamadas
+       FROM calls c JOIN lead_deals ld ON ld.deal_id = c.lead_deal_id
+       WHERE c.internal = 0 AND c.start_ms >= ? AND c.start_ms < ? AND c.lead_source = ?${u ? ` AND ${u.sql}` : ""}
+       GROUP BY clave ORDER BY llamadas DESC, nombre`,
+    )
+    .all(p.startMs, p.endMs, f.fuente, ...(u?.params ?? [])) as {
+    clave: string;
+    nombre: string | null;
+    llamadas: number;
+  }[];
+  return rows.map((r) => ({ clave: r.clave, nombre: r.nombre ?? NO_CAMPAIGN, llamadas: Number(r.llamadas) }));
+}
+
+/** Orígenes tal cual en el CRM («utm_source / utm_medium») con llamadas en el periodo, de más a menos. */
+export function callOrigins(
+  db: DB,
+  f: { from: string; to: string; fuente?: SourceKey; agents?: readonly number[] },
+  now = Date.now(),
+): CallCampaign[] {
+  const p = resolvePeriod(f.from, f.to, now);
+  const u = userWhere(f.agents?.length ? f.agents : undefined, "c.user_id");
+  const rows = db
+    .prepare(
+      `SELECT ${crmOriginSql("ld")} AS clave, COUNT(*) AS llamadas
+       FROM calls c JOIN lead_deals ld ON ld.deal_id = c.lead_deal_id
+       WHERE c.internal = 0 AND c.start_ms >= ? AND c.start_ms < ?${f.fuente ? " AND c.lead_source = ?" : ""}${u ? ` AND ${u.sql}` : ""}
+       GROUP BY clave ORDER BY llamadas DESC, clave`,
+    )
+    .all(p.startMs, p.endMs, ...(f.fuente ? [f.fuente] : []), ...(u?.params ?? [])) as {
+    clave: string;
+    llamadas: number;
+  }[];
+  return rows.map((r) => ({ clave: r.clave, nombre: r.clave, llamadas: Number(r.llamadas) }));
+}

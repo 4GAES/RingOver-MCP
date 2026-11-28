@@ -45,7 +45,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "¿Cómo se conecta con Claude o ChatGPT?",
-    a: "Mediante un servidor MCP con 15 herramientas de solo lectura. En claude.ai y ChatGPT se añade como conector con la cuenta de cada persona (OAuth); en Claude Code o Cursor, con un token personal con caducidad. Puedes preguntar por todo el equipo, por una persona o por un grupo de comerciales.",
+    a: "Mediante un servidor MCP con 19 herramientas de solo lectura. En claude.ai y ChatGPT se añade como conector con la cuenta de cada persona (OAuth); en Claude Code o Cursor, con un token personal con caducidad. Puedes preguntar por todo el equipo, por una persona o por un grupo de comerciales.",
   },
   {
     q: "¿Puede la IA cambiar algo en Ringover?",

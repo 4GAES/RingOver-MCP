@@ -86,6 +86,35 @@ export const presence = z
   .loose();
 export type Presence = z.infer<typeof presence>;
 
+/** Una frase de la transcripción de Ringover: canal (0 o 1), segundos de inicio y texto. */
+export const transcriptSpeech = z
+  .object({
+    channelId: num,
+    start: num,
+    text: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+  })
+  .loose();
+export type TranscriptSpeech = z.infer<typeof transcriptSpeech>;
+
+/** Transcripción de una llamada (GET /transcriptions): Ringover la hace canal por canal. */
+export const ringoverTranscription = z
+  .object({
+    id: num,
+    call_id: z.union([z.string(), z.number()]).transform(String),
+    provider: optStr,
+    transcription_status: optStr,
+    creation_date: z.string(),
+    transcription_data: z
+      .object({ duration: optNum, speeches: z.array(z.unknown()).default([]) })
+      .loose()
+      .nullish(),
+  })
+  .loose();
+export type RingoverTranscription = z.infer<typeof ringoverTranscription>;
+
 /** Busca la primera lista de objetos dentro de una respuesta (la forma varía por endpoint). */
 export function firstArray(body: unknown): unknown[] {
   if (Array.isArray(body)) return body;

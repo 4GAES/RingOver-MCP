@@ -5,8 +5,10 @@ import {
   type Presence,
   presence,
   type RingoverCall,
+  type RingoverTranscription,
   type RingoverUser,
   ringoverCall,
+  ringoverTranscription,
   ringoverUser,
 } from "./schemas";
 
@@ -163,6 +165,16 @@ export class RingoverClient {
     const body = await this.get("/users");
     return firstArray(body).flatMap((u) => {
       const p = ringoverUser.safeParse(u);
+      return p.success ? [p.data] : [];
+    });
+  }
+
+  /** Una página de transcripciones (100, de la más reciente a la más antigua). */
+  async transcriptionsPage(offset: number): Promise<RingoverTranscription[]> {
+    const body = await this.get("/transcriptions", { limit_offset: offset });
+    return firstArray(body).flatMap((t) => {
+      const p = ringoverTranscription.safeParse(t);
+      if (!p.success) log.warn("transcripción con formato inesperado", { issue: p.error.issues[0]?.message });
       return p.success ? [p.data] : [];
     });
   }

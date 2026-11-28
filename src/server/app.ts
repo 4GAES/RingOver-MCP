@@ -7,7 +7,9 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
+import { type AnalysisStatus, OBJECTION_CATEGORIES } from "../shared/analysis";
 import type { SessionUser } from "../shared/api";
+import { SOURCES } from "../shared/sources";
 import { addDays, isDay, localDay } from "../shared/time";
 import { type CenterAuth, CenterAuthError } from "./auth/center";
 import { type GoogleAuth, GoogleAuthError } from "./auth/google";
@@ -22,9 +24,21 @@ import type { McpLog } from "./mcp/log";
 import { registerOAuth } from "./mcp/oauth";
 import { createMcpServer, mcpCatalog } from "./mcp/server";
 import {
+  analysesByNumber,
+  analysesUpdatedSince,
+  analysisFor,
+  analysisList,
+  analysisSummary,
+  parseSince,
+} from "./queries/analysis";
+import {
   agentDetail,
   agentOptions,
+  callById,
+  callCampaigns,
+  callOrigins,
   dataStatus,
+  findAgent,
   listCalls,
   liveTeam,
   numberHistory,
@@ -32,6 +46,8 @@ import {
   type StatusExtra,
 } from "./queries/metrics";
 import { PeriodError } from "./queries/period";
+import { sourceQuality } from "./queries/sources";
+import { transcriptOf } from "./queries/transcripts";
 
 export interface AppDeps {
   db: DB;
@@ -54,6 +70,13 @@ export interface AppDeps {
   google?: Pick<GoogleAuth, "enabled" | "authorizeUrl" | "exchange">;
   allowedDomain?: string;
   status: () => StatusExtra;
+  /** Análisis de llamadas con IA (desactivado si no hay clave de OpenRouter). */
+  analysis?: { status(): AnalysisStatus };
+  /** «Escuchar» una llamada por MCP: la IA responde o transcribe (sin clave, no está). */
+  listen?: (
+    id: number,
+    question?: string,
+  ) => Promise<{ text: string; transcript: boolean; model: string; costUsd: number | null }>;
   syncNow?: () => Promise<unknown>;
   now?: () => number;
 }
@@ -74,12 +97,38 @@ const periodQuery = z.object({
   comerciales: agentList,
 });
 
+const analysisQuery = periodQuery.extend({
+  nota_min: z.coerce.number().min(0).max(10).optional(),
+  nota_max: z.coerce.number().min(0).max(10).optional(),
+  tema: z.string().max(80).optional(),
+  objecion: z.enum(Object.keys(OBJECTION_CATEGORIES) as [keyof typeof OBJECTION_CATEGORIES]).optional(),
+  limit: z.coerce.number().int().min(1).max(1000).optional(),
+  descargar: z.string().optional(),
+});
+
+/** Estado del análisis cuando no está configurado (sin clave de OpenRouter). */
+const ANALYSIS_OFF: AnalysisStatus = {
+  enabled: false,
+  model: null,
+  minSeconds: 60,
+  source: "transcripcion",
+  pending: 0,
+  errors: 0,
+  analyzedToday: 0,
+  costTodayUsd: 0,
+  lastError: null,
+};
+
 const callsQuery = periodQuery.extend({
   agent: z.coerce.number().int().min(0).optional(),
   tipo: z.enum(["nuevas", "antiguas"]).optional(),
-  resultado: z.enum(["contestadas", "no_contestadas"]).optional(),
+  resultado: z.enum(["contestadas", "no_contestadas", "vendidas"]).optional(),
   duracion: z.enum(["mas15", "menos5", "entre5y15"]).optional(),
   numero: z.string().max(32).optional(),
+  fuente: z.enum([...(Object.keys(SOURCES) as [keyof typeof SOURCES]), "ninguna"]).optional(),
+  campana: z.string().max(300).optional(),
+  origen: z.string().max(300).optional(),
+  orden: z.enum(["fecha", "fecha_asc", "fuente"]).optional(),
   cursor: z.string().max(64).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
@@ -115,6 +164,7 @@ export function createApp(deps: AppDeps) {
   const app = new Hono<Env>();
   const allowLogin = loginLimiter();
   let lastManualSync = 0;
+  const analysisStatus = () => deps.analysis?.status() ?? ANALYSIS_OFF;
 
   app.onError((err, c) => {
     if (err instanceof PeriodError) return c.json({ error: err.message }, 400);
@@ -132,7 +182,8 @@ export function createApp(deps: AppDeps) {
       imgSrc: ["'self'", "data:", "https:"],
       fontSrc: ["'self'", "data:"],
       connectSrc: ["'self'"],
-      mediaSrc: ["'self'", "https:"],
+      // Las grabaciones se escuchan directamente desde el CDN de Ringover.
+      mediaSrc: ["'self'", "https://cdn.ringover.com"],
       frameAncestors: ["'none'"],
       baseUri: ["'self'"],
       formAction: ["'self'"],
@@ -147,6 +198,7 @@ export function createApp(deps: AppDeps) {
     if (
       !(
         p === "/mcp" ||
+        p.startsWith("/api/v1/") ||
         p.startsWith("/.well-known/") ||
         p === "/oauth/token" ||
         p === "/oauth/register" ||
@@ -246,6 +298,9 @@ export function createApp(deps: AppDeps) {
 
     // Sin estado: un servidor y un transporte por petición (sencillo y sin fugas de memoria).
     const server = createMcpServer(db, deps.status, {
+      analysisStatus,
+      publicUrl: config.PUBLIC_URL,
+      listen: deps.listen,
       onToolCall: (e) =>
         deps.mcpLog.record({
           tsMs: now(),
@@ -346,9 +401,172 @@ export function createApp(deps: AppDeps) {
 
   const PUBLIC_API = new Set(["/api/auth/login", "/api/auth/logout", "/api/auth/options", "/api/leads"]);
   app.use("/api/*", async (c, next) => {
-    if (PUBLIC_API.has(c.req.path)) return next();
+    if (PUBLIC_API.has(c.req.path) || c.req.path.startsWith("/api/v1/")) return next();
     return requireUser(c, next);
   });
+
+  // ── API para el CRM: GET con token Bearer, solo lectura ───────────────────
+  // Mismos tokens que el MCP (personales o de configuración), con sus límites y su registro.
+  app.use("/api/v1/*", async (c, next) => {
+    const t0 = performance.now();
+    const ip = clientIp(c);
+    const bearer = /^bearer\s+(.+)$/i.exec((c.req.header("authorization") ?? "").trim())?.[1]?.trim() ?? "";
+    const r = deps.tokens.resolve(bearer, now());
+    const agentName = c.req.header("user-agent")?.slice(0, 80) ?? "API";
+    const route = `${c.req.method} ${c.req.path.replace(/\/(numero\/)?[+\d][\d\s+-]*$/, (_m, n) => (n ? "/numero/:telefono" : "/:id"))}`;
+    if (!r.ok) {
+      if (bearer)
+        deps.mcpLog.record({
+          tsMs: now(),
+          tokenId: r.tokenId ?? null,
+          ownerEmail: deps.tokens.ownerOf(r.tokenId),
+          client: agentName,
+          method: "api",
+          tool: route,
+          status: "denied",
+          error: r.reason,
+          ip,
+        });
+      return c.json({ error: "invalid_token", error_description: r.reason }, 401, {
+        "WWW-Authenticate": `Bearer realm="ringover"${bearer ? ', error="invalid_token"' : ""}`,
+      });
+    }
+    const id = r.identity;
+    const limited = deps.mcpLog.checkLimit(id.tokenId, now());
+    if (limited) {
+      deps.mcpLog.record({
+        tsMs: now(),
+        tokenId: id.tokenId,
+        ownerEmail: id.owner.email,
+        client: agentName,
+        method: "api",
+        tool: route,
+        status: "rate_limited",
+        error: limited,
+        ip,
+      });
+      return c.json({ error: "rate_limited", error_description: limited }, 429, { "Retry-After": "60" });
+    }
+    deps.tokens.touch(id.tokenId, ip, agentName, now());
+    await next();
+    const body = await c.res
+      .clone()
+      .text()
+      .catch(() => "");
+    deps.mcpLog.record({
+      tsMs: now(),
+      tokenId: id.tokenId,
+      ownerEmail: id.owner.email,
+      client: agentName,
+      method: "api",
+      tool: route,
+      args: c.req.query(),
+      status: c.res.status < 400 ? "ok" : "error",
+      error: c.res.status < 400 ? null : body.slice(0, 200),
+      durationMs: performance.now() - t0,
+      bytes: Buffer.byteLength(body),
+      ip,
+    });
+  });
+
+  /** "Lucía, 103, ana@empresa.com" → ids. Si alguien no existe, dice quién. */
+  const agentsFromCsv = (csv?: string): number[] | undefined => {
+    const names = (csv ?? "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    if (!names.length) return undefined;
+    const missing: string[] = [];
+    const ids = names.flatMap((n) => {
+      const a = findAgent(db, n);
+      if (!a) missing.push(n);
+      return a ? [a.id] : [];
+    });
+    if (missing.length) throw new PeriodError(`No encuentro a: ${missing.join(", ")}`);
+    return ids;
+  };
+  const v1Query = z.object({
+    fecha: z.string().refine(isDay, "Fecha inválida (AAAA-MM-DD)").optional(),
+    desde: z.string().refine(isDay, "Fecha inválida (AAAA-MM-DD)").optional(),
+    hasta: z.string().refine(isDay, "Fecha inválida (AAAA-MM-DD)").optional(),
+    comerciales: z.string().max(2000).optional(),
+    nota_min: z.coerce.number().min(0).max(10).optional(),
+    nota_max: z.coerce.number().min(0).max(10).optional(),
+    tema: z.string().max(80).optional(),
+    objecion: z.enum(Object.keys(OBJECTION_CATEGORIES) as [keyof typeof OBJECTION_CATEGORIES]).optional(),
+    actualizado_desde: z.string().max(40).optional(),
+    limite: z.coerce.number().int().min(1).max(1000).default(200),
+  });
+
+  app.get("/api/v1/analisis", (c) => {
+    const q = v1Query.parse(c.req.query());
+    const who = agentsFromCsv(q.comerciales);
+    if (q.actualizado_desde) {
+      const since = parseSince(q.actualizado_desde);
+      if (!since)
+        return c.json({ error: "actualizado_desde inválido: usa una fecha ISO o el valor 'siguiente'" }, 400);
+      return c.json({ ...analysesUpdatedSince(db, since, who, q.limite), estado: analysisStatus() });
+    }
+    const today = localDay(now());
+    const from = q.fecha ?? q.desde ?? q.hasta ?? today;
+    const to = q.fecha ?? q.hasta ?? from;
+    return c.json(
+      analysisList(
+        db,
+        {
+          from,
+          to,
+          who,
+          notaMin: q.nota_min,
+          notaMax: q.nota_max,
+          tema: q.tema,
+          objecion: q.objecion,
+          limit: q.limite,
+        },
+        analysisStatus(),
+        now(),
+      ),
+    );
+  });
+  app.get("/api/v1/analisis/resumen", (c) => {
+    const q = v1Query.parse(c.req.query());
+    const today = localDay(now());
+    const from = q.fecha ?? q.desde ?? addDays(today, -6);
+    const to = q.fecha ?? q.hasta ?? today;
+    return c.json({
+      ...analysisSummary(db, { from, to, who: agentsFromCsv(q.comerciales) }, now()),
+      estado: analysisStatus(),
+    });
+  });
+  app.get("/api/v1/analisis/numero/:telefono", (c) => {
+    const list = analysesByNumber(db, c.req.param("telefono"));
+    if (!list) return c.json({ error: "Teléfono inválido" }, 400);
+    return c.json({ telefono: c.req.param("telefono"), total: list.length, llamadas: list });
+  });
+  app.get("/api/v1/analisis/:id{[0-9]+}", (c) => {
+    const a = analysisFor(db, Number(c.req.param("id")));
+    return a ? c.json(a) : c.json({ error: "Esta llamada no tiene análisis" }, 404);
+  });
+  app.get("/api/v1/fuentes", (c) => {
+    const q = v1Query.parse(c.req.query());
+    const today = localDay(now());
+    const from = q.fecha ?? q.desde ?? addDays(today, -29);
+    const to = q.fecha ?? q.hasta ?? today;
+    return c.json(sourceQuality(db, { from, to, who: agentsFromCsv(q.comerciales) }, now()));
+  });
+  // La transcripción de una llamada (la hace Ringover), como texto «[m:ss] Comercial/Cliente: …».
+  app.get("/api/v1/transcripcion/:id{[0-9]+}", (c) => {
+    const t = transcriptOf(db, Number(c.req.param("id")));
+    return t ? c.json(t) : c.json({ error: "Esa llamada no tiene transcripción" }, 404);
+  });
+
+  app.get("/api/v1/comerciales", (c) =>
+    c.json({
+      comerciales: agentOptions(db, now())
+        .filter((a) => a.id !== 0)
+        .map((a) => ({ id: a.id, nombre: a.name, email: a.email, activo: a.active })),
+    }),
+  );
 
   // ── Inicio de sesión único con 4Geeks Center (código + PKCE) ───────────────
   const SSO_COOKIE = "rg_sso";
@@ -598,6 +816,78 @@ export function createApp(deps: AppDeps) {
     const q = callsQuery.parse(c.req.query());
     const r = range(q);
     return c.json(listCalls(db, { ...q, ...r, agents: q.comerciales }, now()));
+  });
+
+  // Campañas de una fuente con llamadas en el periodo (el segundo desplegable de Llamadas).
+  app.get("/api/calls/campanas", (c) => {
+    const q = periodQuery
+      .extend({ fuente: z.enum(Object.keys(SOURCES) as [keyof typeof SOURCES]) })
+      .parse(c.req.query());
+    return c.json(callCampaigns(db, { ...range(q), fuente: q.fuente, agents: q.comerciales }, now()));
+  });
+
+  // Orígenes tal cual en el CRM («utm_source / utm_medium») con llamadas en el periodo (filtro de Llamadas).
+  app.get("/api/calls/origenes", (c) => {
+    const q = periodQuery
+      .extend({ fuente: z.enum(Object.keys(SOURCES) as [keyof typeof SOURCES]).optional() })
+      .parse(c.req.query());
+    return c.json(callOrigins(db, { ...range(q), fuente: q.fuente, agents: q.comerciales }, now()));
+  });
+
+  // ── Análisis de llamadas con IA ───────────────────────────────────────────
+  app.get("/api/analisis", (c) => {
+    const q = analysisQuery.parse(c.req.query());
+    const r = range(q);
+    const list = analysisList(
+      db,
+      {
+        ...r,
+        who: q.comerciales,
+        notaMin: q.nota_min,
+        notaMax: q.nota_max,
+        tema: q.tema,
+        objecion: q.objecion,
+        limit: q.limit,
+      },
+      analysisStatus(),
+      now(),
+    );
+    if (q.descargar !== undefined) {
+      // El JSON del día (o del periodo), listo para guardar o pasar a otra herramienta.
+      const name = `analisis-llamadas-${r.from}${r.to !== r.from ? `_${r.to}` : ""}.json`;
+      c.header("Content-Disposition", `attachment; filename="${name}"`);
+      return c.body(JSON.stringify(list, null, 2), 200, {
+        "Content-Type": "application/json; charset=utf-8",
+      });
+    }
+    return c.json(list);
+  });
+  // Calidad de los leads por fuente (cohorte: los que entraron en el periodo).
+  app.get("/api/fuentes", (c) => {
+    const q = periodQuery.parse(c.req.query());
+    const r = range(q);
+    return c.json(sourceQuality(db, { ...r, who: q.comerciales }, now()));
+  });
+
+  app.get("/api/analisis/resumen", (c) => {
+    const q = periodQuery.parse(c.req.query());
+    const r = range(q);
+    return c.json({ ...analysisSummary(db, { ...r, who: q.comerciales }, now()), estado: analysisStatus() });
+  });
+  app.get("/api/calls/:id{[0-9]+}", (c) => {
+    const call = callById(db, Number(c.req.param("id")));
+    return call ? c.json(call) : c.json({ error: "Llamada no encontrada" }, 404);
+  });
+
+  app.get("/api/calls/:id{[0-9]+}/transcripcion", (c) => {
+    const t = transcriptOf(db, Number(c.req.param("id")));
+    return t ? c.json(t) : c.json({ error: "Esa llamada no tiene transcripción" }, 404);
+  });
+
+  app.get("/api/calls/:id/analisis", (c) => {
+    const id = z.coerce.number().int().min(1).parse(c.req.param("id"));
+    const a = analysisFor(db, id);
+    return a ? c.json(a) : c.json({ error: "Esta llamada no tiene análisis" }, 404);
   });
 
   app.get("/api/numbers/:number", (c) => {

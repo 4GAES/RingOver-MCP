@@ -33,6 +33,30 @@ const schema = z.object({
   LEADS_FROM: z.string().default(""),
   LEADS_FROM_NAME: z.string().default("Ringover 4Geeks"),
   MCP_TOKEN: z.string().default(""),
+  // Origen de cada lead: la base de datos de 4Geeks Center (solo lectura; usuario de solo lectura
+  // recomendado). Si no está, la hoja S2L del CRM (id de Google Sheets). Ambos solo en el .env del servidor.
+  CENTER_DB_URL: z.string().default(""),
+  // Mejor aún: leerlo directamente del CRM (ActiveCampaign, solo lectura). Con esto, el Center solo
+  // aporta los nombres de las campañas de anuncios.
+  AC_API_URL: z.string().default(""),
+  AC_API_KEY: z.string().default(""),
+  CRM_SYNC_MIN: z.coerce.number().int().min(5).default(10),
+  CENTER_SYNC_MIN: z.coerce.number().int().min(5).default(15),
+  S2L_SHEET_ID: z.string().default(""),
+  S2L_SHEET_TAB: z.string().default("spain"),
+  // Análisis de cada llamada con IA (OpenRouter). Sin clave, desactivado.
+  OPENROUTER_API_KEY: z.string().default(""),
+  OPENROUTER_BASE_URL: z.url().default("https://openrouter.ai/api/v1"),
+  // Modelos con entrada de audio, por orden de preferencia (si uno falla, el siguiente).
+  ANALYSIS_MODELS: z.string().default("google/gemini-3.5-flash-lite,google/gemini-2.5-flash-lite"),
+  // Todas las contestadas (también las cortas: buzón, cuelga…); la IA lee la transcripción de Ringover.
+  ANALYSIS_MIN_S: z.coerce.number().int().min(1).default(1),
+  ANALYSIS_SOURCE: z.enum(["transcripcion", "audio"]).default("transcripcion"),
+  // Transcripciones que ya hace Ringover: la primera vez se traen las de estos días (se guardan 90).
+  TRANSCRIPTS_BACKFILL_DAYS: z.coerce.number().int().min(1).max(90).default(90),
+  ANALYSIS_MAX_PER_DAY: z.coerce.number().int().positive().default(300),
+  ANALYSIS_MAX_USD_PER_DAY: z.coerce.number().positive().default(2),
+  ANALYSIS_BACKFILL_DAYS: z.coerce.number().int().min(0).max(60).default(7),
   COOKIE_SECURE: bool.default(true),
   SYNC_ENABLED: bool.default(true),
   STATIC_DIR: z.string().default("./dist/web"),

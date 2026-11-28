@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { CallsTable, NumberDrawer } from "../components/calls";
+import { isPaid, SOURCES } from "../../shared/sources";
+import { type CallsOrder, CallsTable, NumberDrawer } from "../components/calls";
 import { IconSearch } from "../components/icons";
 import { PeriodBar } from "../components/period-bar";
 import { Skeleton } from "../components/ui";
-import { useCalls } from "../lib/api";
+import { useCallCampaigns, useCallOrigins, useCalls } from "../lib/api";
 import { usePeriod } from "../lib/period";
 import { setParams, useLocation } from "../lib/router";
 import { useSelection } from "../lib/selection";
@@ -14,6 +15,10 @@ export function CallsPage() {
   const sel = useSelection();
   const filters = {
     comerciales: sel.key,
+    fuente: search.get("fuente"),
+    campana: search.get("campana"),
+    origen: search.get("origen"),
+    orden: search.get("orden"),
     tipo: search.get("tipo"),
     resultado: search.get("resultado"),
     duracion: search.get("duracion"),
@@ -22,6 +27,11 @@ export function CallsPage() {
   const [text, setText] = useState(filters.numero ?? "");
   const [number, setNumber] = useState<string | null>(null);
   const q = useCalls({ from: p.from, to: p.to, ...filters });
+  // Con una fuente elegida, el segundo desplegable deja elegir una de sus campañas.
+  const campaigns = useCallCampaigns(p.from, p.to, filters.fuente, sel.key);
+  const paid = isPaid(filters.fuente);
+  // El origen tal cual lo guarda el CRM (utm_source / utm_medium), dentro de la fuente si hay una.
+  const origins = useCallOrigins(p.from, p.to, filters.fuente, sel.key);
 
   // Enlaces antiguos con un solo comercial (?comercial=101) pasan a la selección.
   const legacy = search.get("comercial");
@@ -40,12 +50,18 @@ export function CallsPage() {
     return () => clearTimeout(t);
   }, [text, filters.numero]);
 
-  const select = (key: string, value: string | null, options: [string, string][], label: string) => (
+  const select = (
+    key: string,
+    value: string | null,
+    options: [string, string][],
+    label: string,
+    also: Record<string, null> = {},
+  ) => (
     <select
       className="select"
       aria-label={label}
       value={value ?? ""}
-      onChange={(e) => setParams({ [key]: e.target.value || null })}
+      onChange={(e) => setParams({ [key]: e.target.value || null, ...also })}
     >
       {options.map(([v, l]) => (
         <option key={v} value={v}>
@@ -60,6 +76,54 @@ export function CallsPage() {
       <PeriodBar picker />
       <div className="card">
         <div className="filters">
+          {select(
+            "fuente",
+            filters.fuente,
+            [
+              ["", "Cualquier fuente"],
+              ...(Object.entries(SOURCES) as [string, string][]).sort((a, b) =>
+                a[1].localeCompare(b[1], "es"),
+              ),
+              ["ninguna", "Sin deal en el CRM"],
+            ],
+            "Fuente",
+            { campana: null, origen: null },
+          )}
+          {filters.fuente && filters.fuente !== "ninguna"
+            ? select(
+                "campana",
+                filters.campana,
+                [
+                  ["", paid ? "Todas las campañas" : "Todos los orígenes"],
+                  ...(campaigns.data ?? []).map((c): [string, string] => [
+                    c.clave,
+                    `${c.nombre} (${c.llamadas.toLocaleString("es-ES")})`,
+                  ]),
+                  // Mientras carga (o si ya no tiene llamadas en el periodo), que no quede en blanco.
+                  ...(filters.campana && !campaigns.data?.some((c) => c.clave === filters.campana)
+                    ? ([[filters.campana, filters.campana.replace(/^[nio]:/, "")]] as [string, string][])
+                    : []),
+                ],
+                paid ? "Campaña" : "Origen",
+              )
+            : null}
+          {filters.fuente !== "ninguna"
+            ? select(
+                "origen",
+                filters.origen,
+                [
+                  ["", "Cualquier origen del CRM"],
+                  ...(origins.data ?? []).map((o): [string, string] => [
+                    o.clave,
+                    `${o.nombre} (${o.llamadas.toLocaleString("es-ES")})`,
+                  ]),
+                  ...(filters.origen && !origins.data?.some((o) => o.clave === filters.origen)
+                    ? ([[filters.origen, filters.origen]] as [string, string][])
+                    : []),
+                ],
+                "Origen en el CRM",
+              )
+            : null}
           {select(
             "tipo",
             filters.tipo,
@@ -77,6 +141,7 @@ export function CallsPage() {
               ["", "Cualquier resultado"],
               ["contestadas", "Contestadas"],
               ["no_contestadas", "No contestadas"],
+              ["vendidas", "Con venta 🏆"],
             ],
             "Resultado",
           )}
@@ -115,7 +180,12 @@ export function CallsPage() {
           </div>
         ) : (
           <div className={`loading-frame${q.isPlaceholderData ? " stale" : ""}`}>
-            <CallsTable items={items} onNumber={setNumber} />
+            <CallsTable
+              items={items}
+              onNumber={setNumber}
+              orden={(filters.orden as CallsOrder | null) ?? "fecha"}
+              onOrden={(o) => setParams({ orden: o === "fecha" ? null : o })}
+            />
             {q.hasNextPage ? (
               <div className="load-more">
                 <button

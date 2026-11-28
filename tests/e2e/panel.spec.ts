@@ -68,7 +68,8 @@ test("el resumen muestra las 9 métricas, la frase y el equipo", async ({ page }
 
 test("los presets y las flechas cambian el periodo en la URL", async ({ page }) => {
   await loggedIn(page);
-  await page.getByRole("button", { name: "Semana", exact: true }).click();
+  // «30 días» (no «Semana»: los lunes la semana es solo hoy y la URL no cambia).
+  await page.getByRole("button", { name: "30 días", exact: true }).click();
   await expect(page).toHaveURL(/desde=/);
   await page.getByRole("button", { name: "Hoy", exact: true }).click();
   await expect(page).not.toHaveURL(/desde=/);

@@ -204,6 +204,123 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE leads ADD COLUMN consent_version TEXT;
   `,
+  // 6 — Análisis de cada llamada con IA (objeciones, discurso, nota y temas).
+  `
+  CREATE TABLE call_analyses (
+    cdr_id             INTEGER PRIMARY KEY,
+    status             TEXT NOT NULL,              -- ok | error | sin_audio
+    attempts           INTEGER NOT NULL DEFAULT 0,
+    data               TEXT,                       -- JSON final (CallAnalysis)
+    nota               REAL,
+    conversacion_real  INTEGER,
+    model              TEXT,
+    cost_usd           REAL,
+    audio_s            INTEGER,
+    error              TEXT,
+    created_ms         INTEGER NOT NULL,
+    updated_ms         INTEGER NOT NULL
+  );
+  CREATE INDEX call_analyses_status ON call_analyses(status, updated_ms);
+  -- Catálogo de temas normalizados: la IA reutiliza los existentes antes de crear uno nuevo.
+  CREATE TABLE topics (
+    slug        TEXT PRIMARY KEY,
+    label       TEXT NOT NULL,
+    uses        INTEGER NOT NULL DEFAULT 0,
+    created_ms  INTEGER NOT NULL
+  );
+  CREATE TABLE call_topics (
+    cdr_id  INTEGER NOT NULL,
+    slug    TEXT NOT NULL,
+    PRIMARY KEY (cdr_id, slug)
+  );
+  CREATE INDEX call_topics_slug ON call_topics(slug);
+  CREATE TABLE call_objections (
+    cdr_id     INTEGER NOT NULL,
+    idx        INTEGER NOT NULL,
+    categoria  TEXT NOT NULL,
+    resuelta   INTEGER NOT NULL,
+    cita       TEXT,
+    PRIMARY KEY (cdr_id, idx)
+  );
+  CREATE INDEX call_objections_cat ON call_objections(categoria);
+  `,
+  // 7 — Fuente del lead (de la hoja S2L del CRM): deals por teléfono y su atribución.
+  `
+  CREATE TABLE lead_deals (
+    deal_id        INTEGER PRIMARY KEY,
+    contact_key    TEXT NOT NULL,
+    created_ms     INTEGER,
+    source         TEXT,              -- categoría (SOURCES) o NULL si es de pruebas
+    utm_source     TEXT,
+    utm_medium     TEXT,
+    utm_campaign   TEXT,
+    campaign_name  TEXT,
+    course         TEXT,
+    status         TEXT
+  );
+  CREATE INDEX lead_deals_contact ON lead_deals(contact_key, created_ms);
+  ALTER TABLE calls ADD COLUMN lead_deal_id INTEGER;
+  ALTER TABLE calls ADD COLUMN lead_source TEXT;
+  CREATE INDEX calls_lead_source ON calls(lead_source, start_ms);
+  `,
+  // 8 — Transcripciones bajo demanda (cuando alguien pide «escuchar» una llamada por MCP).
+  `
+  CREATE TABLE call_transcripts (
+    cdr_id      INTEGER PRIMARY KEY,
+    text        TEXT NOT NULL,
+    model       TEXT,
+    cost_usd    REAL,
+    created_ms  INTEGER NOT NULL
+  );
+  CREATE INDEX call_transcripts_created ON call_transcripts(created_ms);
+  `,
+  // 9 — Resultado de cada deal (para la calidad por fuente): oferta, venta y motivo de pérdida.
+  `
+  ALTER TABLE lead_deals ADD COLUMN stage TEXT;
+  ALTER TABLE lead_deals ADD COLUMN offer TEXT;
+  ALTER TABLE lead_deals ADD COLUMN offer_ms INTEGER;
+  ALTER TABLE lead_deals ADD COLUMN won_ms INTEGER;
+  ALTER TABLE lead_deals ADD COLUMN lost_reason TEXT;
+  ALTER TABLE lead_deals ADD COLUMN price REAL;
+  CREATE INDEX lead_deals_created ON lead_deals(created_ms);
+  `,
+  // 10 — Copia mínima del CRM (ActiveCampaign): deals del pipeline de España y sus contactos.
+  // Del contacto, solo la clave del teléfono (últimos 9 dígitos), sus UTM y, de la URL de llegada,
+  // la red y el sitio donde se vio el anuncio (nada de gclid ni de la URL entera).
+  `
+  CREATE TABLE crm_deals (
+    deal_id      INTEGER PRIMARY KEY,
+    contact_id   INTEGER,
+    created_ms   INTEGER,
+    updated_ms   INTEGER,
+    status       TEXT,
+    stage        TEXT,
+    title        TEXT,
+    currency     TEXT,
+    price        REAL,
+    won_ms       INTEGER,
+    offer        TEXT,
+    offer_ms     INTEGER,
+    lost_reason  TEXT,
+    utm_course   TEXT,
+    synced_ms    INTEGER NOT NULL
+  );
+  CREATE INDEX crm_deals_contact ON crm_deals(contact_id);
+  CREATE TABLE crm_contacts (
+    contact_id     INTEGER PRIMARY KEY,
+    contact_key    TEXT,
+    created_ms     INTEGER,
+    utm_source     TEXT,
+    utm_medium     TEXT,
+    utm_campaign   TEXT,
+    utm_content    TEXT,
+    utm_term       TEXT,
+    ads_network    TEXT,
+    ads_placement  TEXT,
+    course         TEXT,
+    fetched_ms     INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function openDb(path: string): DB {

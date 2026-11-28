@@ -58,6 +58,12 @@ export function TopBar({ user }: { user: SessionUser }) {
           <Link href={`/llamadas${q}`} aria-current={path === "/llamadas" ? "page" : undefined}>
             Llamadas
           </Link>
+          <Link href={`/analisis${q}`} aria-current={path === "/analisis" ? "page" : undefined}>
+            Análisis
+          </Link>
+          <Link href={`/fuentes${q}`} aria-current={path === "/fuentes" ? "page" : undefined}>
+            Fuentes
+          </Link>
           <Link href="/ia" aria-current={path === "/ia" ? "page" : undefined}>
             IA
           </Link>

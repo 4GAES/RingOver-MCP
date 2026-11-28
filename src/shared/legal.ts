@@ -10,8 +10,8 @@ export const COMPANY = {
 };
 
 /** Versión de los textos legales: se guarda con cada solicitud para acreditar qué se aceptó. */
-export const LEGAL_VERSION = "2026-10-02";
-export const LEGAL_UPDATED = "2 de octubre de 2026";
+export const LEGAL_VERSION = "2026-11-26";
+export const LEGAL_UPDATED = "26 de noviembre de 2026";
 
 /** Las solicitudes de la landing se borran solas pasado este plazo. */
 export const LEAD_RETENTION_DAYS = 730;

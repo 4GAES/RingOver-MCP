@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { CallAnalyzer } from "../../src/server/analysis/analyzer";
 import { createApp } from "../../src/server/app";
 import { CenterAuth } from "../../src/server/auth/center";
 import { GoogleAuth } from "../../src/server/auth/google";
@@ -8,7 +9,8 @@ import { ApiTokens } from "../../src/server/auth/tokens";
 import { Users } from "../../src/server/auth/users";
 import { McpLog } from "../../src/server/mcp/log";
 import { recomputeNewness, saveCalls } from "../../src/server/sync/calls";
-import { localDay } from "../../src/shared/time";
+import { localDay, localToUtc } from "../../src/shared/time";
+import { fakeOpenRouter, goodAnalysis, mp3 } from "./analysis-fixtures";
 import { call, memDb } from "./helpers";
 
 const TOKEN = "t".repeat(40);
@@ -51,9 +53,12 @@ const centerFetch: typeof fetch = async (input, init) => {
 
 const limits = { perMin: 60, perDay: 2000 };
 
+/** Hace una hora, pero sin salirse de hoy (entre las 0 y la 1 h de Madrid, «hace una hora» es ayer). */
+const recent = () => Math.max(localToUtc(localDay(Date.now()), 0), Date.now() - 3600_000);
+
 function setup(lim = limits) {
   const db = memDb();
-  saveCalls(db, [call({ start: new Date(Date.now() - 3600_000).toISOString(), talk: 1000 })]);
+  saveCalls(db, [call({ start: new Date(recent()).toISOString(), talk: 1000 })]);
   recomputeNewness(db);
   const center = new CenterAuth({
     baseUrl: "http://center.test",
@@ -160,7 +165,7 @@ describe("acceso con cuentas de Center", () => {
   it("filtra el resumen y las llamadas por una selección de comerciales", async () => {
     const app = setup();
     const cookie = (await login(app, "admin@x.test")).headers.get("set-cookie")?.split(";")[0] ?? "";
-    const day = localDay(Date.now() - 3600_000);
+    const day = localDay(recent());
     const get = async (q: string) =>
       (await app.request(`/api/overview?from=${day}&${q}`, { headers: { cookie } })).json();
     expect((await get("comerciales=1")).totals.llamadas).toBe(1);
@@ -179,6 +184,109 @@ describe("acceso con cuentas de Center", () => {
     const cookie = (await login(app, "admin@x.test")).headers.get("set-cookie")?.split(";")[0] ?? "";
     const res = await app.request("/api/overview?from=ayer", { headers: { cookie } });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("API para el CRM (/api/v1, con token)", () => {
+  async function withAnalysis() {
+    const app = setup();
+    app.db
+      .prepare(
+        "UPDATE calls SET record_url = 'https://cdn.test/x.mp3', contact_number = '34600111222', contact_key = '600111222'",
+      )
+      .run();
+    const { client } = fakeOpenRouter(() => goodAnalysis());
+    const analyzer = new CallAnalyzer(app.db, client, {
+      minSeconds: 60,
+      source: "audio",
+      maxPerDay: 10,
+      maxUsdPerDay: 5,
+      backfillDays: 7,
+      fetchAudio: async () =>
+        new Response(mp3(20).slice().buffer, { headers: { "content-type": "audio/mpeg" } }),
+    });
+    expect(await analyzer.runOnce()).toBe(1);
+    return app;
+  }
+  const get = (app: ReturnType<typeof setup>, path: string, token: string | null = TOKEN) =>
+    app.request(path, {
+      headers: token ? { authorization: `Bearer ${token}`, "user-agent": "CRM 4Geeks" } : {},
+    });
+
+  it("da la transcripción de Ringover de una llamada (y 404 si no la tiene)", async () => {
+    const app = setup();
+    const id = (app.db.prepare("SELECT cdr_id FROM calls").get() as { cdr_id: number }).cdr_id;
+    expect((await get(app, `/api/v1/transcripcion/${id}`)).status).toBe(404);
+    app.db
+      .prepare(
+        "INSERT INTO call_transcripts (cdr_id, text, model, cost_usd, created_ms) VALUES (?, '[0:01] Comercial: Hola', 'ringover:babel', 0, ?)",
+      )
+      .run(id, Date.now());
+    const r = await get(app, `/api/v1/transcripcion/${id}`);
+    expect(await r.json()).toMatchObject({ id, origen: "ringover", texto: "[0:01] Comercial: Hola" });
+    expect((await get(app, `/api/v1/transcripcion/${id}`, null)).status).toBe(401);
+  });
+
+  it("sin token o con uno inventado responde 401; la sesión del panel no vale", async () => {
+    const app = await withAnalysis();
+    expect((await get(app, "/api/v1/analisis", null)).status).toBe(401);
+    const bad = await get(app, "/api/v1/analisis", "inventado");
+    expect(bad.status).toBe(401);
+    expect(bad.headers.get("www-authenticate")).toContain("Bearer");
+  });
+
+  it("el análisis del día, de una llamada y de un teléfono", async () => {
+    const app = await withAnalysis();
+    const day = localDay(recent());
+    const list = await (await get(app, `/api/v1/analisis?fecha=${day}`)).json();
+    expect(list).toMatchObject({ elegibles: 1, analizadas: 1, pendientes: 0 });
+    const a = list.llamadas[0];
+    expect(a.llamada).toMatchObject({
+      contacto_numero: "34600111222",
+      sentido: "saliente",
+      grabacion: "https://cdn.test/x.mp3",
+      fuente: null,
+    });
+    expect(a.objeciones[0].categoria).toBe("precio");
+
+    expect((await (await get(app, `/api/v1/analisis/${a.llamada.id}`)).json()).resumen).toBe(a.resumen);
+    expect((await get(app, "/api/v1/analisis/999999")).status).toBe(404);
+    const byPhone = await (await get(app, "/api/v1/analisis/numero/+34 600 111 222")).json();
+    expect(byPhone.total).toBe(1);
+    const resumen = await (await get(app, `/api/v1/analisis/resumen?desde=${day}&hasta=${day}`)).json();
+    expect(resumen.objeciones[0].categoria).toBe("precio");
+    const com = await (await get(app, "/api/v1/comerciales")).json();
+    expect(com.comerciales[0]).toMatchObject({ id: 1, activo: true });
+  });
+
+  it("lo nuevo desde la última vez, con cursor, y comerciales por nombre", async () => {
+    const app = await withAnalysis();
+    const first = await (await get(app, "/api/v1/analisis?actualizado_desde=2020-01-01")).json();
+    expect(first.llamadas).toHaveLength(1);
+    expect(first.siguiente).toMatch(/^\d+-\d+$/);
+    const next = await (await get(app, `/api/v1/analisis?actualizado_desde=${first.siguiente}`)).json();
+    expect(next).toMatchObject({ llamadas: [], hay_mas: false });
+    const named = await (
+      await get(app, "/api/v1/analisis?actualizado_desde=2020-01-01&comerciales=Nombre1")
+    ).json();
+    expect(named.llamadas).toHaveLength(1);
+    const unknown = await get(app, "/api/v1/analisis?comerciales=Nadie Inventado");
+    expect(unknown.status).toBe(400);
+    expect((await unknown.json()).error).toContain("Nadie Inventado");
+  });
+
+  it("cada petición queda en el registro de uso del token", async () => {
+    const app = await withAnalysis();
+    await get(app, "/api/v1/analisis/numero/34600111222");
+    const row = app.db
+      .prepare("SELECT method, tool, status, client FROM mcp_calls ORDER BY rowid DESC LIMIT 1")
+      .get() as { method: string; tool: string; status: string; client: string };
+    expect(row).toEqual({
+      method: "api",
+      tool: "GET /api/v1/analisis/numero/:telefono",
+      status: "ok",
+      client: "CRM 4Geeks",
+    });
   });
 });
 
@@ -593,7 +701,7 @@ describe("plataforma MCP: tokens, registro, consumo y OAuth", () => {
       ]),
     );
     const prompts = await (await rpc(app, TOKEN, { jsonrpc: "2.0", id: 2, method: "prompts/list" })).json();
-    expect(prompts.result.prompts).toHaveLength(5);
+    expect(prompts.result.prompts).toHaveLength(6);
     const res = await (
       await rpc(app, TOKEN, {
         jsonrpc: "2.0",

@@ -245,7 +245,7 @@ export function Landing() {
                     <b>12 meses</b> de histórico importado
                   </li>
                   <li>
-                    <b>15</b> herramientas para tu IA
+                    <b>19</b> herramientas para tu IA
                   </li>
                   <li>
                     <b>3 min</b> entre sincronizaciones
@@ -438,11 +438,12 @@ export function Landing() {
                 <p className="lp-kicker">Pregúntale a tu IA</p>
                 <h2>Claude, ChatGPT o Cursor, conectados a tu Ringover</h2>
                 <p className="lp-lead">
-                  Un servidor MCP con 15 herramientas: resúmenes, alertas, seguimientos pendientes, las
+                  Un servidor MCP con 19 herramientas: resúmenes, alertas, seguimientos pendientes, las
                   mejores horas para llamar o el informe semanal listo para Slack. Del equipo entero, de una
                   persona o del grupo que elijas. Se conecta en un clic, sin copiar tokens.
                 </p>
                 <ul className="lp-checks">
+                  <li>La IA escucha cada llamada: objeciones, discurso, nota y temas en JSON</li>
                   <li>Pregunta por un grupo: «¿cómo van Lucía, Diego y Carla esta semana?»</li>
                   <li>Conector para claude.ai y ChatGPT con la cuenta de cada persona (OAuth)</li>
                   <li>Tokens personales con caducidad para Claude Code y Cursor</li>

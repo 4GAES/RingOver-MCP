@@ -1,6 +1,6 @@
 // Prueba de aceptación del MCP con el cliente oficial (el mismo que usan Claude y compañía).
 // Uso: node --import tsx scripts/mcp-acceptance.ts --url https://ringover.duckdns.org/mcp --token-file .env.mcp
-// Comprueba protocolo, las 15 herramientas, coherencia de datos entre ellas, validación de
+// Comprueba protocolo, las 19 herramientas, coherencia de datos entre ellas, validación de
 // entradas, seguridad y latencia. Va a ritmo para no pasar del límite de 60 consultas/min.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -39,6 +39,10 @@ const EXPECTED_TOOLS = [
   "mejores_horas",
   "comparar_comerciales",
   "informe",
+  "analisis_llamadas",
+  "objeciones_y_temas",
+  "escuchar_llamada",
+  "calidad_por_fuente",
 ];
 
 type Json = Record<string, unknown>;
@@ -174,7 +178,7 @@ export async function runAcceptance(opts: {
   });
   await check("Protocolo", "Prompts (comandos) y su contenido", async () => {
     const list = (await client.listPrompts()).prompts;
-    expect(list.length === 5, `hay ${list.length} prompts`);
+    expect(list.length === 6, `hay ${list.length} prompts`);
     for (const p of list) {
       const args: Record<string, string> =
         p.name === "revisar_comercial"
@@ -221,6 +225,9 @@ export async function runAcceptance(opts: {
     ["mejores_horas", {}],
     ["comparar_comerciales", { desde: D, hasta: D }],
     ["informe", { tipo: "diario", fecha: D }],
+    ["analisis_llamadas", { desde: D, hasta: D }],
+    ["objeciones_y_temas", {}],
+    ["calidad_por_fuente", {}],
   ];
   for (const [name, args] of defaults) {
     await check("Herramientas", `${name}`, async () => {
@@ -484,6 +491,19 @@ export async function runAcceptance(opts: {
     return "5 herramientas";
   });
 
+  await check("Análisis IA", "analisis_llamadas y objeciones_y_temas cuadran entre sí", async () => {
+    const l = (await ok("analisis_llamadas", { desde: D, hasta: D, limite: 100 })).json as Json;
+    const s = (await ok("objeciones_y_temas", { desde: D, hasta: D })).json as Json;
+    eq(num(s.analizadas), num(l.analizadas), "analizadas");
+    expect(
+      num(l.analizadas) + num(l.pendientes) === num(l.llamadas_analizables),
+      "analizadas + pendientes ≠ analizables",
+    );
+    expect(num(l.llamadas_analizables) <= num(team.contestadas), "más analizables que contestadas");
+    expect(typeof l.estado === "string", "no dice si el análisis está activo");
+    return `${l.analizadas} de ${l.llamadas_analizables} analizadas · ${l.estado}`;
+  });
+
   // ── 4. Validación de entradas: errores claros, nunca caídas ──────────────
   say("Validación de entradas");
   const mustFail = async (name: string, args: Record<string, unknown>, expectText?: RegExp) => {
@@ -509,6 +529,9 @@ export async function runAcceptance(opts: {
   );
   await check("Validación", "Comercial que no existe", () =>
     mustFail("resumen", { comercial: "Nadie Inventado" }, /No encuentro/),
+  );
+  await check("Validación", "escuchar_llamada sin llamada → pide el id o un teléfono", () =>
+    mustFail("escuchar_llamada", {}, /id de la llamada o un teléfono/),
   );
   await check("Validación", "Un nombre que no existe en un grupo → error que lo nombra", () =>
     mustFail("resumen", { comerciales: [groupNames[0] ?? "x", "Nadie Inventado"] }, /Nadie Inventado/),

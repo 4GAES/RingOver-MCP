@@ -117,3 +117,14 @@ export const isDay = (s: unknown): s is string => {
   const t = new Date(Date.UTC(y, m - 1, d));
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 };
+
+/** Fecha y hora de Madrid en ISO 8601 con su desfase: "2026-10-20T10:12:05+02:00". */
+export function localIso(ms: number): string {
+  const day = localDay(ms);
+  const sec = localSecondOfDay(ms);
+  const offsetMin = Math.round((Date.parse(`${day}T00:00:00Z`) + sec * 1000 - ms) / 60_000);
+  const pad = (n: number) => String(Math.trunc(n)).padStart(2, "0");
+  const sign = offsetMin >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetMin);
+  return `${day}T${pad(sec / 3600)}:${pad((sec % 3600) / 60)}:${pad(sec % 60)}${sign}${pad(abs / 60)}:${pad(abs % 60)}`;
+}
