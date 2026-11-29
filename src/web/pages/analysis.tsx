@@ -104,110 +104,90 @@ export function AnalysisPage() {
             <div className="card">
               <div className="card-head">
                 <h2>Objeciones más frecuentes</h2>
-                <span className="hint">Toca una para ver sus llamadas</span>
+                <span className="obj-legend" aria-hidden="true">
+                  <span>
+                    <i className="ok" /> Resuelta
+                  </span>
+                  <span>
+                    <i className="ko" /> Sin resolver
+                  </span>
+                </span>
               </div>
               <div className="card-body">
                 {s.objeciones.length === 0 ? (
                   <p className="muted small">Ningún estudiante planteó objeciones en este periodo.</p>
                 ) : (
-                  <ul className="bar-list">
-                    {s.objeciones.slice(0, 8).map((o) => (
-                      <li key={o.categoria}>
-                        <button
-                          type="button"
-                          aria-pressed={objecion === o.categoria}
-                          onClick={() =>
-                            setParams({ objecion: objecion === o.categoria ? null : o.categoria })
-                          }
-                        >
-                          <span className="bar-label">{o.nombre}</span>
-                          <span className="bar-track" aria-hidden="true">
-                            <i style={{ width: `${(o.veces / (s.objeciones[0]?.veces ?? 1)) * 100}%` }} />
-                            <i
-                              className="solved"
-                              style={{ width: `${(o.resueltas / (s.objeciones[0]?.veces ?? 1)) * 100}%` }}
-                            />
-                          </span>
-                          <span className="bar-value num">
-                            {fmtInt(o.veces)}{" "}
-                            <span className="muted">
-                              · {Math.round((o.resueltas / o.veces) * 100)} % resueltas
-                            </span>
-                          </span>
-                        </button>
-                        {o.ejemplos[0] ? <p className="bar-example">«{o.ejemplos[0]}»</p> : null}
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    <p className="card-note">Toca una para ver solo sus llamadas.</p>
+                    <ObjectionList
+                      items={s.objeciones.slice(0, 8)}
+                      active={objecion}
+                      onPick={(k) => setParams({ objecion: objecion === k ? null : k })}
+                    />
+                  </>
                 )}
               </div>
             </div>
 
-            <div className="card">
-              <div className="card-head">
-                <h2>Temas de los que se habla</h2>
-                <span className="hint">Normalizados entre llamadas</span>
-              </div>
-              <div className="card-body">
-                {s.temas.length === 0 ? (
-                  <p className="muted small">Sin temas todavía.</p>
-                ) : (
-                  <div className="topic-cloud">
-                    {s.temas.map((t) => (
-                      <button
-                        key={t.tema}
-                        type="button"
-                        className="chip topic"
-                        aria-pressed={tema === t.tema}
-                        onClick={() => setParams({ tema: tema === t.tema ? null : t.tema })}
-                      >
-                        {t.tema} <span className="num">{t.llamadas}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid-2">
-            <div className="card">
-              <div className="card-head">
-                <h2>Nota media por fase</h2>
-                <span className="hint">Dónde se gana y dónde se pierde la venta</span>
-              </div>
-              <div className="card-body">
-                <div className="phase-bars">
-                  {(Object.keys(PHASES) as Phase[]).map((k) => (
-                    <div key={k} className="phase-row">
-                      <span>{PHASES[k]}</span>
-                      <span className="phase-track" aria-hidden="true">
-                        <i style={{ width: `${((s.notas_por_fase[k] ?? 0) / 10) * 100}%` }} />
-                      </span>
-                      <b className="num">{fmtScore(s.notas_por_fase[k])}</b>
-                    </div>
-                  ))}
+            <div className="ana-side">
+              <div className="card">
+                <div className="card-head">
+                  <h2>Temas de los que se habla</h2>
+                </div>
+                <div className="card-body">
+                  {s.temas.length === 0 ? (
+                    <p className="muted small">Sin temas todavía.</p>
+                  ) : (
+                    <>
+                      <p className="card-note">Normalizados entre llamadas. Toca uno para filtrar.</p>
+                      <TopicCloud
+                        items={s.temas}
+                        active={tema}
+                        onPick={(t) => setParams({ tema: tema === t ? null : t })}
+                      />
+                    </>
+                  )}
                 </div>
               </div>
-            </div>
 
-            <div className="card">
-              <div className="card-head">
-                <h2>Nota por comercial</h2>
+              <div className="card">
+                <div className="card-head">
+                  <h2>Nota media por fase</h2>
+                </div>
+                <div className="card-body">
+                  <p className="card-note">Dónde se gana y dónde se pierde la venta.</p>
+                  <div className="phase-bars">
+                    {(Object.keys(PHASES) as Phase[]).map((k) => (
+                      <div key={k} className="phase-row">
+                        <span title={PHASES[k]}>{PHASES[k]}</span>
+                        <span className="phase-track" aria-hidden="true">
+                          <i style={{ width: `${((s.notas_por_fase[k] ?? 0) / 10) * 100}%` }} />
+                        </span>
+                        <b className="num">{fmtScore(s.notas_por_fase[k])}</b>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
-              <div className="card-body">
-                <div className="phase-bars">
-                  {s.por_comercial.map((a) => (
-                    <div key={a.comercial} className="phase-row">
-                      <span>
-                        {a.comercial} <span className="muted">· {fmtInt(a.llamadas)}</span>
-                      </span>
-                      <span className="phase-track" aria-hidden="true">
-                        <i style={{ width: `${((a.nota_media ?? 0) / 10) * 100}%` }} />
-                      </span>
-                      <b className="num">{fmtScore(a.nota_media)}</b>
-                    </div>
-                  ))}
+
+              <div className="card">
+                <div className="card-head">
+                  <h2>Nota por comercial</h2>
+                </div>
+                <div className="card-body">
+                  <div className="phase-bars">
+                    {s.por_comercial.map((a) => (
+                      <div key={a.comercial} className="phase-row">
+                        <span title={`${a.comercial} · ${a.llamadas} llamadas analizadas`}>
+                          {a.comercial} <span className="muted">· {fmtInt(a.llamadas)}</span>
+                        </span>
+                        <span className="phase-track" aria-hidden="true">
+                          <i style={{ width: `${((a.nota_media ?? 0) / 10) * 100}%` }} />
+                        </span>
+                        <b className="num">{fmtScore(a.nota_media)}</b>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -284,11 +264,112 @@ export function AnalysisPage() {
   );
 }
 
+type Objection = { categoria: string; nombre: string; veces: number; resueltas: number; ejemplos: string[] };
+
+/**
+ * Cada objeción en dos líneas: nombre y veces arriba; debajo, una barra a lo ancho (lo resuelto en
+ * verde, lo que no en rojo, con su %), y una cita que se parte en dos líneas como mucho.
+ */
+function ObjectionList({
+  items,
+  active,
+  onPick,
+}: {
+  items: Objection[];
+  active: string | null;
+  onPick: (categoria: string) => void;
+}) {
+  const max = Math.max(1, ...items.map((o) => o.veces));
+  return (
+    <ul className="obj-list">
+      {items.map((o) => {
+        const pct = Math.round((o.resueltas / Math.max(1, o.veces)) * 100);
+        const quote = o.ejemplos[0];
+        return (
+          <li key={o.categoria}>
+            <button
+              type="button"
+              className="obj-row"
+              aria-pressed={active === o.categoria}
+              aria-label={`${o.nombre}: ${o.veces} veces, ${pct} % resueltas. ${active === o.categoria ? "Quitar el filtro" : "Ver sus llamadas"}`}
+              onClick={() => onPick(o.categoria)}
+            >
+              <span className="obj-top">
+                <span className="obj-name" title={o.nombre}>
+                  {o.nombre}
+                </span>
+                <span className="obj-count num">{fmtInt(o.veces)}</span>
+              </span>
+              <span className="obj-bar-line">
+                <span className="obj-bar" aria-hidden="true">
+                  <span className="obj-bar-fill" style={{ width: `${(o.veces / max) * 100}%` }}>
+                    {o.resueltas > 0 ? <i className="ok" style={{ flexGrow: o.resueltas }} /> : null}
+                    {o.veces - o.resueltas > 0 ? (
+                      <i className="ko" style={{ flexGrow: o.veces - o.resueltas }} />
+                    ) : null}
+                  </span>
+                </span>
+                <span className="obj-pct num">{pct} % resueltas</span>
+              </span>
+              {quote ? (
+                <span className="obj-quote" title={quote}>
+                  «{quote}»
+                </span>
+              ) : null}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Los temas, de más a menos llamadas: los primeros a la vista y el resto con «Ver todos». */
+function TopicCloud({
+  items,
+  active,
+  onPick,
+}: {
+  items: { tema: string; llamadas: number }[];
+  active: string | null;
+  onPick: (tema: string) => void;
+}) {
+  const FIRST = 18;
+  const [all, setAll] = useState(false);
+  const sorted = [...items].sort((a, b) => b.llamadas - a.llamadas || a.tema.localeCompare(b.tema, "es"));
+  const shown = all ? sorted : sorted.slice(0, FIRST);
+  return (
+    <>
+      <div className="topic-cloud">
+        {shown.map((t) => (
+          <button
+            key={t.tema}
+            type="button"
+            className="chip topic"
+            aria-pressed={active === t.tema}
+            title={`${t.tema}: ${t.llamadas} llamadas`}
+            onClick={() => onPick(t.tema)}
+          >
+            <span className="topic-name">{t.tema}</span> <span className="num">{t.llamadas}</span>
+          </button>
+        ))}
+      </div>
+      {sorted.length > FIRST ? (
+        <button type="button" className="link-btn topic-more" onClick={() => setAll((v) => !v)}>
+          {all ? "Ver solo los más frecuentes" : `Ver los ${fmtInt(sorted.length)} temas`}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
     <div className="card stat">
       <span className="stat-label">{label}</span>
-      <b className="stat-value">{value}</b>
+      <b className="stat-value" title={value}>
+        {value}
+      </b>
       <span className="stat-sub">{sub}</span>
     </div>
   );

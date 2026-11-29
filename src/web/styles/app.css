@@ -159,6 +159,51 @@ a {
   gap: 6px;
 }
 
+/* La barra nunca ensancha la página: si las secciones no caben, se desplazan dentro de ella. */
+.topbar .nav {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.topbar .nav::-webkit-scrollbar {
+  display: none;
+}
+
+.topbar .nav a {
+  white-space: nowrap;
+}
+
+.topbar-right {
+  flex: none;
+}
+
+/* Portátiles y tabletas: menos texto en la barra, sin perder información (está en el título). */
+@media (max-width: 1240px) {
+  .topbar .wrap {
+    gap: 12px;
+  }
+
+  .brand-scope,
+  .fresh:not(.warn) {
+    display: none;
+  }
+
+  .nav {
+    margin-left: 0;
+  }
+
+  .nav a {
+    padding: 7px 10px;
+  }
+}
+
+@media (max-width: 1060px) {
+  .live-pill .label-long {
+    display: none;
+  }
+}
+
 .icon-btn {
   width: 34px;
   height: 34px;
@@ -2740,82 +2785,215 @@ button.chip {
   color: var(--ink-3);
 }
 
-.bar-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 10px;
+/* Objeciones: nombre y veces arriba; barra a lo ancho (resuelto / sin resolver) con su %; cita en dos líneas */
+.obj-legend {
+  display: inline-flex;
+  gap: 12px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink-3);
 }
 
-.bar-list button {
-  display: grid;
-  grid-template-columns: minmax(0, 150px) minmax(0, 1fr) auto;
+.obj-legend span {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 5px;
+}
+
+.obj-legend i,
+.obj-bar i {
+  display: block;
+  border-radius: 3px;
+}
+
+.obj-legend i {
+  width: 10px;
+  height: 10px;
+}
+
+.obj-legend i.ok,
+.obj-bar i.ok {
+  background: var(--good);
+}
+
+.obj-legend i.ko,
+.obj-bar i.ko {
+  background: var(--bad);
+}
+
+/* Análisis: a la derecha de las objeciones, temas y notas apiladas */
+.ana-side {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+
+.ana-side .phase-row {
+  grid-template-columns: minmax(0, 1fr) minmax(64px, 38%) 30px;
+}
+
+/* En la columna estrecha, el nombre de la fase o del comercial se parte en vez de cortarse */
+.ana-side .phase-row > span:first-child {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.card-note {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.obj-list {
+  list-style: none;
+  margin: 0 -10px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.obj-list li {
+  min-width: 0;
+}
+
+.obj-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.obj-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
   width: 100%;
-  padding: 4px 6px;
-  margin: 0 -6px;
+  min-width: 0;
+  padding: 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   color: var(--ink);
   text-align: left;
+  font: inherit;
   cursor: pointer;
+  transition: background 0.15s var(--ease);
 }
 
-.bar-list button:hover,
-.bar-list button[aria-pressed="true"] {
+.obj-row:hover {
   background: var(--wash);
 }
 
-.bar-label {
-  font-size: 13px;
-  font-weight: 500;
+.obj-row[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.obj-row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.obj-top {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.obj-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
 }
 
-.bar-track {
-  position: relative;
-  height: 10px;
+.obj-count {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.obj-bar-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.obj-bar {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
   border-radius: 4px;
   background: var(--surface-2);
-}
-
-.bar-track i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--bad) 55%, var(--surface-2));
-}
-
-.bar-track i.solved {
-  background: var(--good);
-  opacity: 0.85;
-}
-
-.bar-value {
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-
-.bar-example {
-  margin: 2px 0 0;
-  padding-left: 6px;
-  font-size: 12px;
-  color: var(--ink-3);
-  font-style: italic;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.obj-bar-fill {
+  display: flex;
+  gap: 2px;
+  height: 100%;
+  min-width: 6px;
+}
+
+.obj-bar i {
+  height: 100%;
+  min-width: 3px;
+  flex-basis: 0;
+}
+
+.obj-pct {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* La cita: se parte en dos líneas como mucho (completa al pasar el ratón) */
+.obj-quote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  font-size: 12.5px;
+  line-height: 1.45;
+  font-style: italic;
+  color: var(--ink-3);
 }
 
 .topic-cloud {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+}
+
+.topic-cloud .chip.topic {
+  max-width: 100%;
+  min-width: 0;
+  gap: 6px;
+}
+
+.topic-cloud .topic-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topic-cloud .chip.topic .num {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.link-btn.topic-more {
+  display: inline-block;
+  margin: 12px 0 0;
 }
 
 .phase-bars {
@@ -2991,13 +3169,8 @@ button.link {
 }
 
 @media (max-width: 720px) {
-  .bar-list button {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .bar-list .bar-track {
-    grid-column: 1 / -1;
-    grid-row: 2;
+  .obj-legend {
+    display: none;
   }
 
   .phase-row {

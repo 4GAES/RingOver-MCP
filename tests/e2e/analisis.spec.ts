@@ -18,8 +18,8 @@ test("la página Análisis resume objeciones, temas y notas, y abre el análisis
   await expect(rows.first()).toBeVisible();
 
   // Filtrar por una objeción desde la lista.
-  const first = page.locator(".bar-list button").first();
-  const name = (await first.locator(".bar-label").textContent()) ?? "";
+  const first = page.locator(".obj-row").first();
+  const name = (await first.locator(".obj-name").textContent()) ?? "";
   await first.click();
   await expect(page).toHaveURL(/objecion=/);
   await expect(rows.first().locator(".chip", { hasText: name })).toBeVisible();
@@ -87,4 +87,39 @@ test("la copa marca las llamadas en las que se vendió: en Resultado (Llamadas) 
   await expect(cup).toHaveAttribute("aria-label", /Vendida: compró el/);
   await page.goto(`/analisis?desde=${lastWorkday()}`);
   await expect(page.locator("table.ana-table .sale-cup").first()).toBeVisible();
+});
+
+test("nada se sale en portátiles: ni las tarjetas de Análisis (con una cita larga) ni ninguna pantalla", async ({
+  page,
+}) => {
+  await loggedIn(page);
+  const day = lastWorkday();
+  for (const width of [1000, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/analisis?desde=${day}`);
+    await page.locator(".obj-quote").first().waitFor();
+    // Una cita real de varias líneas: se parte en la tarjeta, no la ensancha.
+    await page
+      .locator(".obj-quote")
+      .first()
+      .evaluate((el) => {
+        el.textContent = `«${"lo que no me has comentado es que el tema de la financiación ".repeat(6)}»`;
+      });
+    const cards = await page
+      .locator(".grid-2 .card")
+      .evaluateAll((cs) => cs.map((c) => c.scrollWidth - c.clientWidth));
+    expect(cards.every((o) => o <= 0)).toBe(true);
+    for (const path of [
+      `/?desde=${day}`,
+      `/llamadas?desde=${day}`,
+      `/analisis?desde=${day}`,
+      "/fuentes",
+      "/ia",
+    ]) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(over, `${path} a ${width} px`).toBeLessThanOrEqual(0);
+    }
+  }
 });

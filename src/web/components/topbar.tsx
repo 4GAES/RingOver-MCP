@@ -80,6 +80,8 @@ export function TopBar({ user }: { user: SessionUser }) {
               type="button"
               className="live-pill"
               aria-expanded={menu === "live"}
+              aria-label={`${connected} conectados${inCall ? `, ${inCall} en llamada` : ""}. Ver el equipo ahora mismo`}
+              title={`${connected} conectados${inCall ? ` · ${inCall} en llamada` : ""}`}
               onClick={() => setMenu((m) => (m === "live" ? null : "live"))}
             >
               <span className={`dot ${connected ? "ok pulse" : ""}`} />
