@@ -48,7 +48,7 @@ interface CallRow {
 
 const MAX_ATTEMPTS = 3;
 /** Versión actual del análisis: los de versiones anteriores se rehacen (los nuevos van antes). */
-export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_VERSION = 3;
 export const MODEL_SCHEMA = jsonSchemaOf(modelAnalysisSchema);
 const PARTIAL_SCHEMA = jsonSchemaOf(partialNotesSchema);
 

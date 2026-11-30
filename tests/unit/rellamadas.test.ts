@@ -176,6 +176,6 @@ describe("rellamadas olvidadas 🚨", () => {
     await a.runOnce();
     expect(a.status().pending).toBe(0);
     const v = db.prepare("SELECT MIN(schema_v) AS v FROM call_analyses").get() as { v: number };
-    expect(v.v).toBe(2);
+    expect(v.v).toBe(3);
   });
 });

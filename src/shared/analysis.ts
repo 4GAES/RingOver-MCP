@@ -86,8 +86,11 @@ export interface ModelAnalysis {
 
 /** El JSON de una llamada analizada (versión 1): datos de la llamada + análisis. */
 export interface CallAnalysis extends Omit<ModelAnalysis, "calificacion" | "rellamada"> {
-  /** 2: con «rellamada» y «No es buen momento» solo para el momento vital. */
-  version: 1 | 2;
+  /**
+   * 2: con «rellamada» y «No es buen momento» solo para el momento vital. 3: la fecha de la
+   * rellamada también cuando dice un periodo («la semana que viene», «después de Navidad»).
+   */
+  version: 1 | 2 | 3;
   /** Si pidió que le llamaran en otro momento, cuándo vence y cómo va (se calcula al leer). */
   rellamada?: (CallbackRequest & { vence: string | null; estado: CallbackState | null }) | null;
   llamada: {
