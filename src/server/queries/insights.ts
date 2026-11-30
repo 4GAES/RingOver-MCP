@@ -183,7 +183,11 @@ export function alerts(
       comercial: name,
       nivel: "alta",
       señal: "🚨 Rellamadas olvidadas",
-      detalle: `${list.length === 1 ? "1 persona pidió" : `${list.length} personas pidieron`} que se le llamara en otro momento y nadie le ha vuelto a llamar (la más antigua: ${oldest.numero}, pidió «${oldest.pidio || "más tarde"}» el ${oldest.llamada}).`,
+      detalle: `${
+        list.length === 1
+          ? "1 persona pidió que se le llamara en otro momento y nadie le ha vuelto a llamar"
+          : `${list.length} personas pidieron que se les llamara en otro momento y nadie les ha vuelto a llamar`
+      } (la que más espera: ${oldest.numero}, pidió «${oldest.pidio || "más tarde"}» el ${oldest.llamada}).`,
     });
   }
 
