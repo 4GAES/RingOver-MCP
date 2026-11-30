@@ -631,7 +631,7 @@ Todas las variables se validan al arrancar con Zod ([`src/server/config.ts`](src
 | MCP | `MCP_TOKEN` (token heredado de configuración), `MCP_RATE_PER_MIN`, `MCP_RATE_PER_DAY` |
 | Formulario | `BREVO_API_KEY`, `LEADS_TO`, `LEADS_FROM`, `LEADS_FROM_NAME` |
 | Origen del lead | **CRM:** `AC_API_URL`, `AC_API_KEY`, `CRM_SYNC_MIN` (solo lectura) · **Center:** `CENTER_DB_URL` (usuario de solo lectura; nombres de campañas, o el origen si no hay CRM), `CENTER_SYNC_MIN` · **respaldo:** `S2L_SHEET_ID`, `S2L_SHEET_TAB` |
-| Análisis con IA | `OPENROUTER_API_KEY` (sin ella, desactivado), `ANALYSIS_MODELS`, `ANALYSIS_SOURCE` (`transcripcion` o `audio`), `ANALYSIS_MIN_S`, `ANALYSIS_MAX_PER_DAY`, `ANALYSIS_MAX_USD_PER_DAY`, `ANALYSIS_BACKFILL_DAYS` |
+| Análisis con IA | `OPENROUTER_API_KEY` (sin ella, desactivado), `ANALYSIS_MODELS`, `ANALYSIS_SOURCE` (`transcripcion` o `audio`), `ANALYSIS_MIN_S`, `ANALYSIS_MAX_PER_DAY`, `ANALYSIS_MAX_USD_PER_DAY`, `ANALYSIS_BACKFILL_DAYS`, `ANALYSIS_BATCH` (llamadas por pasada de 5 min; 10) |
 
 > Los secretos y los emails reales (admins, destinatario y remitente del formulario) van **solo** en el `.env` del servidor. Sin `LEADS_TO`, las solicitudes se guardan igual, pero no se avisa por email.
 

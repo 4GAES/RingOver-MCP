@@ -57,6 +57,8 @@ const schema = z.object({
   ANALYSIS_MAX_PER_DAY: z.coerce.number().int().positive().default(300),
   ANALYSIS_MAX_USD_PER_DAY: z.coerce.number().positive().default(2),
   ANALYSIS_BACKFILL_DAYS: z.coerce.number().int().min(0).max(60).default(7),
+  // Llamadas por pasada (una cada 5 min). Más alto vacía antes una cola grande (p. ej. al reanalizar).
+  ANALYSIS_BATCH: z.coerce.number().int().min(1).max(100).default(10),
   COOKIE_SECURE: bool.default(true),
   SYNC_ENABLED: bool.default(true),
   STATIC_DIR: z.string().default("./dist/web"),

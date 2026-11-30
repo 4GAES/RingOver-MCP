@@ -97,7 +97,7 @@ const analyzer = new CallAnalyzer(
 );
 if (analyzer.enabled) {
   const tick = () =>
-    void analyzer.runOnce().then(
+    void analyzer.runOnce(config.ANALYSIS_BATCH).then(
       (n) => n && log.info("llamadas analizadas", { n }),
       (e) => log.error("análisis de llamadas falló", { error: errMsg(e) }),
     );
