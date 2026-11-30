@@ -123,3 +123,25 @@ test("nada se sale en portátiles: ni las tarjetas de Análisis (con una cita la
     }
   }
 });
+
+test("el panel lateral del análisis se ve entero: ni el JSON ni la transcripción obligan a desplazarse de lado", async ({
+  page,
+}) => {
+  await loggedIn(page);
+  for (const width of [1000, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/analisis?desde=${lastWorkday()}`);
+    await page.locator("table.ana-table tbody tr").first().click();
+    const drawer = page.getByRole("dialog", { name: "Análisis de la llamada" });
+    await drawer.getByRole("button", { name: "Ver" }).click();
+    await drawer.locator("summary", { hasText: "Transcripción" }).click();
+    await expect(drawer.locator(".transcript-lines li").first()).toBeVisible();
+    const wide = await drawer.evaluate((root) =>
+      [root, ...Array.from(root.querySelectorAll<HTMLElement>("*"))]
+        .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
+        .map((el) => `${el.tagName}.${el.className} ${el.clientWidth}/${el.scrollWidth}`),
+    );
+    expect(wide, `a ${width} px`).toEqual([]);
+    await page.keyboard.press("Escape");
+  }
+});

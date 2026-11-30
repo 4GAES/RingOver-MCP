@@ -94,7 +94,7 @@ test("el listado filtra por llamadas nuevas y abre el historial de un número", 
   await expect(page).toHaveURL(/tipo=nuevas/);
   const chips = page.locator("table.calls tbody .chip", { hasText: /Nueva|Antigua/ });
   await expect(chips.first()).toHaveText("Nueva");
-  expect(await chips.filter({ hasText: "Antigua" }).count()).toBe(0);
+  await expect(chips.filter({ hasText: "Antigua" })).toHaveCount(0);
   await page.locator(".contact button").first().click();
   await expect(page.getByRole("dialog")).toContainText("llamada");
   await page.keyboard.press("Escape");

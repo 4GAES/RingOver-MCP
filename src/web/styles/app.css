@@ -3050,11 +3050,22 @@ button.link {
 }
 
 .drawer.wide {
-  width: min(620px, 100%);
+  width: min(880px, 100%);
+}
+
+/* Nada del panel lateral obliga a desplazarse de lado: el contenido se parte. */
+.drawer .body {
+  overflow-x: hidden;
+}
+
+.drawer pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .analysis {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
 
@@ -3148,7 +3159,7 @@ button.link {
 }
 
 .analysis-json {
-  max-height: 320px;
+  max-height: 420px;
   overflow: auto;
   margin: 0 0 8px;
   padding: 12px;

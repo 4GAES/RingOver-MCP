@@ -31,7 +31,7 @@ test("en Llamadas se ordena por fuente o por fecha y se filtra por fuente", asyn
   await expect(page).toHaveURL(/fuente=tiktok_ads/);
   const chips = rows.locator(".chip.src");
   await expect(chips.first()).toHaveText("TikTok Ads");
-  expect(await chips.filter({ hasNotText: "TikTok Ads" }).count()).toBe(0);
+  await expect(chips.filter({ hasNotText: "TikTok Ads" })).toHaveCount(0);
 });
 
 test("en Análisis se ordena por fuente y por nota", async ({ page }) => {
@@ -145,7 +145,7 @@ test("en Llamadas, la campaña sale debajo de la fuente y se filtra por ella", a
   await expect(page).toHaveURL(/campana=/);
   const rows = page.locator("table.calls tbody tr");
   await expect(rows.first().locator(".src-camp")).toHaveText(name);
-  expect(await rows.locator(".src-camp").filter({ hasNotText: name }).count()).toBe(0);
+  await expect(rows.locator(".src-camp").filter({ hasNotText: name })).toHaveCount(0);
   // Al cambiar de fuente, la campaña se olvida.
   await page.getByLabel("Fuente").selectOption("google_ads");
   await expect(page).not.toHaveURL(/campana=/);
@@ -189,7 +189,8 @@ test("en Llamadas se filtra por el origen tal cual en el CRM, y la ficha lo ense
   const chips = page.locator("table.calls tbody tr .chip.src");
   await expect(chips.first()).toBeVisible();
   // google / cpc son anuncios de Google (algunos vistos en YouTube).
-  expect(await chips.filter({ hasNotText: /^(Google Ads|YouTube Ads)$/ }).count()).toBe(0);
+  // Espera a que llegue la lista filtrada (sin contar la de antes de filtrar).
+  await expect(chips.filter({ hasNotText: /^(Google Ads|YouTube Ads)$/ })).toHaveCount(0);
   await page.locator(".contact button").first().click();
   const lead = page.getByRole("dialog").getByRole("region", { name: "El lead en el CRM" });
   await expect(lead).toContainText("google / cpc");
