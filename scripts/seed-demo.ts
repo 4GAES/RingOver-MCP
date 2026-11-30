@@ -575,14 +575,15 @@ for (const row of analyzable) {
     },
     temas: real ? [apick(TOPICS), apick(TOPICS), apick(TOPICS)] : [],
     // «Llámame en otro momento»: sobre todo en conversaciones cortas (la persona no podía hablar).
+    // Sale del id de la llamada (no de ar()) para no cambiar el resto de la demo.
     rellamada:
-      real && ar() < (row.incall_s < 240 ? 0.35 : 0.08)
-        ? apick([
+      real && ((row.cdr_id * 2654435761) % 1000) / 1000 < (row.incall_s < 240 ? 0.35 : 0.08)
+        ? ([
             { pedida: true, cuando: "por la tarde", fecha: "", hora: "" },
             { pedida: true, cuando: "a las cinco de la tarde", fecha: "", hora: "17:00" },
             { pedida: true, cuando: "mañana a primera hora", fecha: "", hora: "" },
             { pedida: true, cuando: "sobre las dos, que estoy libre", fecha: "", hora: "14:00" },
-          ])
+          ][row.cdr_id % 4] as ModelAnalysis["rellamada"])
         : { pedida: false, cuando: "", fecha: "", hora: "" },
   };
   const at = row.start_ms + (row.total_s + 300) * 1000;

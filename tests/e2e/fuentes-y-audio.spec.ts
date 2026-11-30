@@ -139,9 +139,11 @@ test("en Llamadas, la campaña sale debajo de la fuente y se filtra por ella", a
   await page.getByLabel("Fuente").selectOption("meta_ads");
   const camp = page.getByLabel("Campaña");
   await expect(camp).toBeVisible();
-  const first = (await camp.locator("option").nth(1).textContent()) ?? "";
-  const name = first.replace(/ \([\d.]+\)$/, "");
-  await camp.selectOption({ index: 1 });
+  // La primera campaña con nombre («Sin campaña ni origen» no lleva texto debajo de la fuente).
+  const labels = await camp.locator("option").allTextContents();
+  const index = labels.findIndex((l, i) => i > 0 && !l.startsWith("Sin campaña"));
+  const name = (labels[index] ?? "").replace(/ \([\d.]+\)$/, "");
+  await camp.selectOption({ index });
   await expect(page).toHaveURL(/campana=/);
   const rows = page.locator("table.calls tbody tr");
   await expect(rows.first().locator(".src-camp")).toHaveText(name);

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { addDays } from "../../src/shared/time";
 import { lastWorkday, loggedIn } from "./helpers";
 
 // Análisis de cada llamada con IA (con los análisis de la demo; sin clave de OpenRouter).
@@ -79,13 +80,15 @@ test("la copa marca las llamadas en las que se vendió: en Resultado (Llamadas) 
   page,
 }) => {
   await loggedIn(page);
-  await page.goto(`/llamadas?desde=${lastWorkday()}`);
+  // Dos semanas: en la demo no todos los días hay una venta.
+  const range = `desde=${addDays(lastWorkday(), -13)}&hasta=${lastWorkday()}`;
+  await page.goto(`/llamadas?${range}`);
   await page.getByLabel("Resultado").selectOption("vendidas");
   await expect(page).toHaveURL(/resultado=vendidas/);
   const cup = page.locator("table.calls .sale-cup").first();
   await expect(cup).toBeVisible();
   await expect(cup).toHaveAttribute("aria-label", /Vendida: compró el/);
-  await page.goto(`/analisis?desde=${lastWorkday()}`);
+  await page.goto(`/analisis?${range}`);
   await expect(page.locator("table.ana-table .sale-cup").first()).toBeVisible();
 });
 
