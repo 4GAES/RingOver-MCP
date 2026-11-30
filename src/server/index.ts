@@ -13,6 +13,7 @@ import { openDb } from "./db";
 import { LeadMailer, Leads } from "./leads";
 import { errMsg, log } from "./log";
 import { McpLog } from "./mcp/log";
+import { setCallbackAlertsSince } from "./queries/callbacks";
 import { RingoverClient } from "./ringover/client";
 import { centerCampaignMap, centerQuery } from "./sync/center-leads";
 import { type LeadOrigin, Scheduler } from "./sync/scheduler";
@@ -75,6 +76,7 @@ if (config.SYNC_ENABLED && config.RINGOVER_API_KEY) {
 }
 
 // Análisis de cada llamada con IA: cada 5 minutos, las llamadas que ya terminaron.
+setCallbackAlertsSince(config.CALLBACK_ALERTS_SINCE ? Date.parse(config.CALLBACK_ALERTS_SINCE) : null);
 const analyzer = new CallAnalyzer(
   db,
   config.OPENROUTER_API_KEY

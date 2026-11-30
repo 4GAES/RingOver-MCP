@@ -317,6 +317,7 @@ La app ya lee los deals de **ActiveCampaign**. Cuando un contacto **compró**, l
 «Ahora no puedo, ¿me llamas por la tarde?» es un compromiso, no una objeción. La IA lo saca de cada llamada (`rellamada`: si lo pidió, cómo lo dijo y, si se puede, el día y la hora) y la app vigila que se cumpla.
 
 - **Cuándo vence.** A la hora que dijo; si solo dijo el día, a las 19:00 de ese día; si no dijo nada, al día siguiente. Si no dijo el día y cae en fin de semana, el lunes.
+- **Desde cuándo.** Solo cuentan las rellamadas pedidas desde el 28-nov-2026 a las 16:45 (`CALLBACK_ALERTS_SINCE`): las anteriores se ven en el análisis, pero no dan 🚨 ni suman en la métrica.
 - **Cuándo es 🚨.** Pasaron **2 horas** desde que venció y nadie le ha vuelto a llamar. Cuenta cualquier llamada saliente al número (aunque no conteste y aunque sea de otro comercial) o una entrante contestada. Antes de vencer sale ⏰.
 - **Dónde se ve.** 🚨 en la columna Resultado de Llamadas, en el historial del número y en la tabla de Análisis, con el texto completo al pasar el ratón; una franja roja en la ficha del análisis; filtros «Rellamada olvidada 🚨» y «Pidió que le llamaran».
 - **Cuenta en las mediciones.** Es la métrica **Rellamadas olvidadas** (sube = malo) del Resumen, de la tabla por comercial y del MCP; en Análisis hay una tarjeta que lleva a esas llamadas y el número de cada comercial.
@@ -631,7 +632,7 @@ Todas las variables se validan al arrancar con Zod ([`src/server/config.ts`](src
 | MCP | `MCP_TOKEN` (token heredado de configuración), `MCP_RATE_PER_MIN`, `MCP_RATE_PER_DAY` |
 | Formulario | `BREVO_API_KEY`, `LEADS_TO`, `LEADS_FROM`, `LEADS_FROM_NAME` |
 | Origen del lead | **CRM:** `AC_API_URL`, `AC_API_KEY`, `CRM_SYNC_MIN` (solo lectura) · **Center:** `CENTER_DB_URL` (usuario de solo lectura; nombres de campañas, o el origen si no hay CRM), `CENTER_SYNC_MIN` · **respaldo:** `S2L_SHEET_ID`, `S2L_SHEET_TAB` |
-| Análisis con IA | `OPENROUTER_API_KEY` (sin ella, desactivado), `ANALYSIS_MODELS`, `ANALYSIS_SOURCE` (`transcripcion` o `audio`), `ANALYSIS_MIN_S`, `ANALYSIS_MAX_PER_DAY`, `ANALYSIS_MAX_USD_PER_DAY`, `ANALYSIS_BACKFILL_DAYS`, `ANALYSIS_BATCH` (llamadas por pasada de 5 min; 10) |
+| Análisis con IA | `OPENROUTER_API_KEY` (sin ella, desactivado), `ANALYSIS_MODELS`, `ANALYSIS_SOURCE` (`transcripcion` o `audio`), `ANALYSIS_MIN_S`, `ANALYSIS_MAX_PER_DAY`, `ANALYSIS_MAX_USD_PER_DAY`, `ANALYSIS_BACKFILL_DAYS`, `ANALYSIS_BATCH` (llamadas por pasada de 5 min; 10), `CALLBACK_ALERTS_SINCE` (desde cuándo cuentan los avisos 🚨 de rellamada; en producción, 28-nov-2026 16:45) |
 
 > Los secretos y los emails reales (admins, destinatario y remitente del formulario) van **solo** en el `.env` del servidor. Sin `LEADS_TO`, las solicitudes se guardan igual, pero no se avisa por email.
 

@@ -3,6 +3,7 @@ import { CallAnalyzer } from "../../src/server/analysis/analyzer";
 import { callbackDueMs } from "../../src/server/analysis/callback";
 import type { DB } from "../../src/server/db";
 import { analysisList, analysisSummary } from "../../src/server/queries/analysis";
+import { setCallbackAlertsSince } from "../../src/server/queries/callbacks";
 import { alerts, forgottenCallbacks } from "../../src/server/queries/insights";
 import { listCalls, overview } from "../../src/server/queries/metrics";
 import { recomputeNewness, saveCalls } from "../../src/server/sync/calls";
@@ -168,6 +169,23 @@ describe("rellamadas olvidadas 🚨", () => {
     const al = alerts(db, "2026-11-27", now).alertas.filter((x) => x.señal.includes("Rellamadas olvidadas"));
     expect(al).toHaveLength(1);
     expect(al[0]).toMatchObject({ comercial: "Nombre1 Apellido", nivel: "alta" });
+  });
+
+  it("los avisos solo cuentan desde CALLBACK_ALERTS_SINCE: lo anterior no da 🚨 ni suma", async () => {
+    const { db } = await seeded();
+    const now = Date.parse("2026-11-28T10:00:00Z");
+    try {
+      setCallbackAlertsSince(Date.parse("2026-11-23T09:30:00Z")); // después de la llamada en la que lo pidió
+      expect(stateAt(db, now)).toBeNull();
+      expect(listCalls(db, { ...DAY, resultado: "olvidadas" }, now).total).toBe(0);
+      expect(listCalls(db, { ...DAY, resultado: "rellamadas" }, now).total).toBe(1); // lo que pidió se sigue viendo
+      expect(overview(db, "2026-11-23", "2026-11-23", {}, now).totals.rellamadas_olvidadas).toBe(0);
+      expect(forgottenCallbacks(db, {}, now).total).toBe(0);
+      setCallbackAlertsSince(Date.parse("2026-11-23T08:00:00Z"));
+      expect(stateAt(db, now)?.state).toBe("olvidada");
+    } finally {
+      setCallbackAlertsSince(null);
+    }
   });
 
   it("los análisis anteriores (versión 1) se rehacen para sacar la rellamada, después de los nuevos", async () => {
