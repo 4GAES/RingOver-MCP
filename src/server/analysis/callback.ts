@@ -11,6 +11,8 @@ export const CALLBACK_DEFAULT_MS = DAY;
 export const CALLBACK_GRACE_MS = 2 * HOUR;
 /** Si solo dijo el día, se le puede llamar hasta las 19:00 de ese día. */
 const END_OF_DAY_H = 19;
+/** Tope por si la IA da una fecha absurda («en febrero» sí cabe; el año que viene, no). */
+const MAX_DAYS = 183;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -33,7 +35,7 @@ export function callbackDueMs(startMs: number, r: CallbackRequest | undefined | 
   if (!Number.isFinite(due) || due <= startMs) due = startMs + CALLBACK_DEFAULT_MS;
   // Si no dijo el día y cae en fin de semana, toca el lunes a la misma hora.
   if (!fecha) due = skipWeekend(due);
-  return Math.min(due, startMs + 60 * DAY);
+  return Math.min(due, startMs + MAX_DAYS * DAY);
 }
 
 function skipWeekend(ms: number): number {

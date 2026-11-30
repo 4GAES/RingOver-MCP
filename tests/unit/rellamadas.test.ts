@@ -50,7 +50,8 @@ describe("cuándo vence la rellamada", () => {
   it("lo que no tiene sentido no rompe nada: fechas raras, pasadas o sin pedir", () => {
     expect(callbackDueMs(start, ask({ fecha: "mañana", hora: "las 5" }))).toBe(start + 24 * H);
     expect(callbackDueMs(start, ask({ fecha: "2026-11-01" }))).toBe(start + 24 * H);
-    expect(callbackDueMs(start, ask({ fecha: "2027-11-01" }))).toBe(start + 60 * 24 * H);
+    expect(callbackDueMs(start, ask({ fecha: "2027-02-01" }))).toBe(Date.parse("2027-02-01T18:00:00Z")); // «en febrero»
+    expect(callbackDueMs(start, ask({ fecha: "2027-11-01" }))).toBe(start + 183 * 24 * H);
     expect(callbackDueMs(start, ask({ pedida: false, hora: "17:00" }))).toBeNull();
     expect(callbackDueMs(start, undefined)).toBeNull();
   });
