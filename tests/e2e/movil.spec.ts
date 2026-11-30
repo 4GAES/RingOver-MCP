@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { lastWorkday, loggedIn, offscreen } from "./helpers";
 
-for (const path of ["/", "/llamadas", "/comercial/101", "/ia", "/ia?tab=consumo"]) {
+for (const path of ["/", "/llamadas", "/comercial/101", "/ia", "/ia?tab=consumo", "/analisis", "/fuentes"]) {
   test(`sin scroll horizontal en el móvil: ${path}`, async ({ page }) => {
     await loggedIn(page);
     await page.goto(`${path}${path.includes("?") ? "&" : "?"}desde=${lastWorkday()}`);

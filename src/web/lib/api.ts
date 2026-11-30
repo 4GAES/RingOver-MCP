@@ -6,10 +6,13 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { AnalysisList, AnalysisStatus, AnalysisSummary, CallAnalysis } from "../../shared/analysis";
 import type {
   AgentDetail,
   AgentOption,
+  CallItem,
   CallsPage,
+  CallTranscript,
   LeadItem,
   LiveTeam,
   McpCallItem,
@@ -21,6 +24,7 @@ import type {
   SessionUser,
   UserItem,
 } from "../../shared/api";
+import type { CallCampaign, SourceQuality } from "../../shared/sources";
 import { forgetSelection } from "./selection";
 
 export class HttpError extends Error {
@@ -154,6 +158,10 @@ export interface CallsQuery {
   /** Un comercial (su ficha) o una selección "1,2,3" (Resumen y Llamadas). */
   agent?: string | null;
   comerciales?: string | null;
+  fuente?: string | null;
+  campana?: string | null;
+  origen?: string | null;
+  orden?: string | null;
   tipo?: string | null;
   resultado?: string | null;
   duracion?: string | null;
@@ -167,6 +175,99 @@ export function useCalls(q: CallsQuery) {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next,
     placeholderData: keepPreviousData,
+  });
+}
+
+export interface AnalysisQuery {
+  from: string;
+  to: string;
+  comerciales?: string;
+  nota_min?: number | null;
+  nota_max?: number | null;
+  tema?: string | null;
+  objecion?: string | null;
+}
+
+/** Análisis de cada llamada con IA en un periodo (con filtros). */
+export function useAnalysisList(q: AnalysisQuery, today: string) {
+  return useQuery({
+    queryKey: ["analysis", q],
+    queryFn: () => request<AnalysisList>(`/api/analisis${qs({ ...q })}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: live(q.to, today),
+  });
+}
+
+export function useAnalysisSummary(from: string, to: string, comerciales: string, today: string) {
+  return useQuery({
+    queryKey: ["analysis-summary", from, to, comerciales],
+    queryFn: () =>
+      request<AnalysisSummary & { estado: AnalysisStatus }>(
+        `/api/analisis/resumen${qs({ from, to, comerciales })}`,
+      ),
+    placeholderData: keepPreviousData,
+    refetchInterval: live(to, today),
+  });
+}
+
+/** Calidad de los leads por fuente (los que entraron en el periodo). */
+export function useSourceQuality(from: string, to: string, comerciales: string, today: string) {
+  return useQuery({
+    queryKey: ["source-quality", from, to, comerciales],
+    queryFn: () => request<SourceQuality>(`/api/fuentes${qs({ from, to, comerciales })}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: live(to, today),
+  });
+}
+
+/** Campañas de una fuente con llamadas en el periodo (el segundo desplegable de Llamadas). */
+export function useCallCampaigns(from: string, to: string, fuente: string | null, comerciales: string) {
+  return useQuery({
+    queryKey: ["call-campaigns", from, to, fuente, comerciales],
+    queryFn: () => request<CallCampaign[]>(`/api/calls/campanas${qs({ from, to, fuente, comerciales })}`),
+    enabled: Boolean(fuente && fuente !== "ninguna"),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Orígenes tal cual en el CRM («utm_source / utm_medium») con llamadas en el periodo (filtro de Llamadas). */
+export function useCallOrigins(from: string, to: string, fuente: string | null, comerciales: string) {
+  const f = fuente && fuente !== "ninguna" ? fuente : null;
+  return useQuery({
+    queryKey: ["call-origins", from, to, f, comerciales],
+    queryFn: () => request<CallCampaign[]>(`/api/calls/origenes${qs({ from, to, fuente: f, comerciales })}`),
+    enabled: fuente !== "ninguna",
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Una llamada por id (el enlace «escuchar» que da la IA). */
+export function useCall(id: number | null) {
+  return useQuery({
+    queryKey: ["call", id],
+    queryFn: () => request<CallItem>(`/api/calls/${id}`),
+    enabled: id !== null,
+    retry: false,
+  });
+}
+
+/** La transcripción de una llamada (la hace Ringover). Se pide solo cuando hace falta. */
+export function useCallTranscript(id: number | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ["call-transcript", id],
+    queryFn: () => request<CallTranscript>(`/api/calls/${id}/transcripcion`),
+    enabled: id !== null && enabled,
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+}
+
+export function useCallAnalysis(id: number | null) {
+  return useQuery({
+    queryKey: ["call-analysis", id],
+    queryFn: () => request<CallAnalysis>(`/api/calls/${id}/analisis`),
+    enabled: id !== null,
+    staleTime: 5 * 60_000,
   });
 }
 

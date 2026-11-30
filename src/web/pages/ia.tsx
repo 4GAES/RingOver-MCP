@@ -128,6 +128,45 @@ export function IaPage({ me }: { me: SessionUser }) {
 
 // ── Conectar ─────────────────────────────────────────────────────────────────
 
+/** La API de solo lectura para que el CRM se traiga el análisis de cada llamada. */
+function CrmApi({ url }: { url: string }) {
+  const base = url.replace(/\/mcp$/, "");
+  return (
+    <>
+      <div className="section-title">
+        <h2>API para el CRM</h2>
+        <span className="hint">
+          GET con un token personal (pestaña Tokens): mismos límites y registro que la IA
+        </span>
+      </div>
+      <div className="card crm-api">
+        <div className="crm-rows">
+          <div>
+            <b>El análisis de cada llamada de un día</b>
+            <Code>{`curl -H "Authorization: Bearer TU_TOKEN" "${base}/api/v1/analisis?fecha=2026-10-20"`}</Code>
+          </div>
+          <div>
+            <b>Solo lo nuevo desde la última vez</b> (manda el valor <code>siguiente</code> de la respuesta
+            anterior)
+            <Code>{`curl -H "Authorization: Bearer TU_TOKEN" "${base}/api/v1/analisis?actualizado_desde=2026-10-20T00:00:00Z"`}</Code>
+          </div>
+          <div>
+            <b>Todas las llamadas con un contacto</b> (por su teléfono)
+            <Code>{`curl -H "Authorization: Bearer TU_TOKEN" "${base}/api/v1/analisis/numero/34600111222"`}</Code>
+          </div>
+        </div>
+        <p className="muted small">
+          También: <code>/api/v1/analisis/{"{id}"}</code> (una llamada), <code>/api/v1/analisis/resumen</code>{" "}
+          (objeciones, temas y notas de un periodo) y <code>/api/v1/comerciales</code>. Filtros:{" "}
+          <code>desde</code>, <code>hasta</code>, <code>comerciales</code> (nombres, emails o ids),{" "}
+          <code>nota_min</code>, <code>nota_max</code>, <code>tema</code>, <code>objecion</code> y{" "}
+          <code>limite</code>.
+        </p>
+      </div>
+    </>
+  );
+}
+
 /** Ejemplos con nombres del equipo real (los tres primeros activos), para copiarlos tal cual. */
 function examples(names: string[]) {
   const [a = "Ana", b = "Luis", c = "Marta"] = names;
@@ -241,6 +280,8 @@ function Connect({ url }: { url: string }) {
           </ol>
         </section>
       </div>
+
+      <CrmApi url={url} />
 
       <div className="section-title">
         <h2>Prueba a preguntar</h2>

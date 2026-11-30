@@ -1,16 +1,20 @@
 import type { SessionUser } from "../shared/api";
+import { ListenFromUrl } from "./components/listen-link";
+import { PlayerProvider } from "./components/player";
 import { TooltipProvider } from "./components/tooltip";
 import { TopBar } from "./components/topbar";
 import { Skeleton } from "./components/ui";
 import { HttpError, useMe } from "./lib/api";
 import { useLocation } from "./lib/router";
 import { AgentPage } from "./pages/agent";
+import { AnalysisPage } from "./pages/analysis";
 import { CallsPage } from "./pages/calls";
 import { IaPage } from "./pages/ia";
 import { Landing } from "./pages/landing";
 import { LegalPage } from "./pages/legal";
 import { legalSlug } from "./pages/legal-content";
 import { OverviewPage } from "./pages/overview";
+import { SourcesPage } from "./pages/sources";
 import { UsersPage } from "./pages/users";
 
 function Page({ me }: { me: SessionUser }) {
@@ -20,6 +24,8 @@ function Page({ me }: { me: SessionUser }) {
   const agent = /^\/comercial\/(\d+)\/?$/.exec(path);
   if (agent) return <AgentPage id={Number(agent[1])} />;
   if (path === "/llamadas") return <CallsPage />;
+  if (path === "/analisis") return <AnalysisPage />;
+  if (path === "/fuentes") return <SourcesPage />;
   return <OverviewPage />;
 }
 
@@ -51,12 +57,15 @@ function Main() {
 
   return (
     <TooltipProvider>
-      <TopBar user={me.data.user} />
-      <main>
-        <div className="wrap">
-          <Page me={me.data.user} />
-        </div>
-      </main>
+      <PlayerProvider>
+        <ListenFromUrl />
+        <TopBar user={me.data.user} />
+        <main>
+          <div className="wrap">
+            <Page me={me.data.user} />
+          </div>
+        </main>
+      </PlayerProvider>
     </TooltipProvider>
   );
 }

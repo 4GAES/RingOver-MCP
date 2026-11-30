@@ -1,5 +1,8 @@
 // Contrato de la API interna: lo comparten el servidor y el panel.
+import type { CallbackState } from "./analysis";
 import type { Metrics } from "./metrics";
+
+import type { LeadSource } from "./sources";
 
 export interface AgentRef {
   id: number;
@@ -132,6 +135,17 @@ export interface CallItem {
   isNew: boolean;
   record: string | null;
   tags: string[];
+  /** Si la IA ya la analizó: su nota (null si no hubo conversación real). */
+  analysis?: { nota: number | null } | null;
+  /** De dónde vino el lead (UTM del deal en el CRM); null si el número no está en el CRM. */
+  source?: LeadSource | null;
+  /** Si ese contacto compró (deal ganado en el CRM) y esta llamada es de antes de la venta o de ese día. */
+  sale?: { wonMs: number; price: number | null } | null;
+  /**
+   * Pidió que le llamaran en otro momento (según el análisis con IA): cuándo vence y cómo va.
+   * «olvidada» = venció hace más de 2 h y nadie le ha vuelto a llamar (🚨).
+   */
+  callback?: { state: CallbackState; dueMs: number; when: string | null } | null;
 }
 
 export interface CallsPage {
@@ -140,10 +154,35 @@ export interface CallsPage {
   total: number;
 }
 
+/** El lead en el CRM (su deal principal): de dónde vino y cómo acabó. */
+export interface LeadInfo {
+  source: LeadSource | null;
+  course: string | null;
+  status: string | null;
+  stage: string | null;
+  offer: string | null;
+  offerMs: number | null;
+  wonMs: number | null;
+  lostReason: string | null;
+  price: number | null;
+  createdMs: number | null;
+  deals: number;
+}
+
+/** Transcripción de una llamada: «[m:ss] Comercial: …» / «[m:ss] Cliente: …». */
+export interface CallTranscript {
+  id: number;
+  texto: string;
+  /** «ringover»: la hace Ringover; «ia»: la hizo la IA de audio bajo demanda. */
+  origen: "ringover" | "ia";
+  fecha: string;
+}
+
 export interface NumberHistory {
   number: string;
   firstTalkMs: number | null;
   calls: CallItem[];
+  lead: LeadInfo | null;
 }
 
 export interface LiveTeam {

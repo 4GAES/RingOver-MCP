@@ -1,14 +1,37 @@
-import { useEffect } from "react";
-import type { CallItem } from "../../shared/api";
+import { useEffect, useState } from "react";
+import type { CallItem, NumberHistory } from "../../shared/api";
 import { capitalize, fmtDayShort, fmtDuration, fmtPhone } from "../../shared/format";
 import { LARGA_S } from "../../shared/metrics";
 import { localDay } from "../../shared/time";
 import { useNumber } from "../lib/api";
-import { IconPhoneIn, IconPhoneMissed, IconPhoneOut, IconPlay, IconX } from "./icons";
+import { AnalysisDrawer, ScoreChip } from "./analysis";
+import { CallbackFlag } from "./callback";
+import {
+  IconDown,
+  IconPhoneIn,
+  IconPhoneMissed,
+  IconPhoneOut,
+  IconSort,
+  IconTrophy,
+  IconUp,
+  IconX,
+} from "./icons";
+import { PlayButton, type Track, usePlayer } from "./player";
 import { Empty, Skeleton } from "./ui";
 
 const time = (ms: number) =>
   new Date(ms).toLocaleTimeString("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" });
+
+/** Lo que muestra la barra del reproductor para una llamada. */
+export function trackOf(c: CallItem): Track {
+  const day = localDay(c.startMs);
+  return {
+    id: c.id,
+    url: c.record as string,
+    title: `${c.agent?.name ?? "Sin asignar"} · ${fmtPhone(c.number).pretty}`,
+    subtitle: `${capitalize(fmtDayShort(day))} · ${time(c.startMs)} · ${c.answered ? fmtDuration(c.talk) : "sin conversación"}`,
+  };
+}
 
 const STATES: Record<string, string> = {
   ANSWERED: "Contestada",
@@ -42,28 +65,115 @@ export function TypeChip({ isNew }: { isNew: boolean }) {
   );
 }
 
+export type CallsOrder = "fecha" | "fecha_asc" | "fuente";
+
+/** La fuente del lead (Google Ads, Meta…) con su campaña al pasar el ratón. */
+export function SourceChip({ source }: { source: CallItem["source"] }) {
+  if (!source)
+    return (
+      <span className="muted" title="Este número no está en el CRM">
+        —
+      </span>
+    );
+  return (
+    <span
+      className={`chip src src-${source.key}`}
+      title={source.campaign ? `Campaña: ${source.campaign}` : undefined}
+    >
+      {source.label}
+    </span>
+  );
+}
+
+/** La fuente y, debajo, su campaña (o su origen, si no es de pago). */
+export function SourceCell({ source }: { source: CallItem["source"] }) {
+  return (
+    <span className="src-stack">
+      <SourceChip source={source} />
+      {source?.campaign ? (
+        <span className="src-camp" title={source.campaign}>
+          {source.campaign}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Copa en las llamadas a quien acabó comprando (deal ganado en el CRM), hasta el día de la venta. */
+export function SaleCup({ sale }: { sale: CallItem["sale"] }) {
+  if (!sale) return null;
+  const day = capitalize(fmtDayShort(localDay(sale.wonMs)));
+  const price = sale.price
+    ? ` · ${sale.price.toLocaleString("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 })}`
+    : "";
+  const label = `Vendida: compró el ${day}${price}`;
+  return (
+    <span className="sale-cup" title={label} role="img" aria-label={label}>
+      <IconTrophy />
+    </span>
+  );
+}
+
 export function CallsTable({
   items,
   showAgent = true,
   onNumber,
+  orden,
+  onOrden,
 }: {
   items: CallItem[];
   showAgent?: boolean;
   onNumber: (n: string) => void;
+  /** Si se pasa, las columnas Fecha y Fuente se pueden ordenar. */
+  orden?: CallsOrder;
+  onOrden?: (o: CallsOrder) => void;
 }) {
+  const [analysis, setAnalysis] = useState<number | null>(null);
+  const player = usePlayer();
   if (items.length === 0) return <Empty title="No hay llamadas con estos filtros" />;
   const today = localDay(Date.now());
+  const head = (label: string, kind: "fecha" | "fuente") => {
+    if (!onOrden) return <th>{label}</th>;
+    const active = kind === "fecha" ? orden !== "fuente" : orden === "fuente";
+    const asc = kind === "fuente" || orden === "fecha_asc";
+    return (
+      <th aria-sort={active ? (asc ? "ascending" : "descending") : "none"} className="sortable-left">
+        <button
+          type="button"
+          onClick={() =>
+            onOrden(
+              kind === "fuente"
+                ? orden === "fuente"
+                  ? "fecha"
+                  : "fuente"
+                : orden === "fecha" || !orden
+                  ? "fecha_asc"
+                  : "fecha",
+            )
+          }
+          title={kind === "fecha" ? "Ordenar por fecha" : "Ordenar por fuente del lead"}
+        >
+          {label} {active ? asc ? <IconUp /> : <IconDown /> : <IconSort />}
+        </button>
+      </th>
+    );
+  };
   return (
     <div className="table-scroll">
+      <AnalysisDrawer id={analysis} onClose={() => setAnalysis(null)} />
       <table className="data calls">
         <thead>
           <tr>
-            <th>Hora</th>
+            {head("Fecha", "fecha")}
             {showAgent ? <th>Comercial</th> : null}
             <th>Contacto</th>
+            {head("Fuente", "fuente")}
             <th>Tipo</th>
             <th>Resultado</th>
             <th className="r">Conversación</th>
+            <th className="c" title="Nota del análisis con IA">
+              Nota IA
+            </th>
             <th className="r" aria-label="Grabación" />
           </tr>
         </thead>
@@ -72,7 +182,7 @@ export function CallsTable({
             const ph = fmtPhone(c.number);
             const day = localDay(c.startMs);
             return (
-              <tr key={c.id}>
+              <tr key={c.id} className={player.track?.id === c.id ? "is-playing" : undefined}>
                 <td>
                   <span className="num">{time(c.startMs)}</span>
                   {day !== today ? <span className="muted"> · {fmtDayShort(day)}</span> : null}
@@ -99,10 +209,15 @@ export function CallsTable({
                   </span>
                 </td>
                 <td>
+                  <SourceCell source={c.source} />
+                </td>
+                <td>
                   <TypeChip isNew={c.isNew} />
                 </td>
                 <td className={c.answered ? undefined : "muted"}>
                   {STATES[c.state ?? ""] ?? capitalize((c.state ?? "—").toLowerCase())}
+                  <SaleCup sale={c.sale} />
+                  <CallbackFlag callback={c.callback} />
                 </td>
                 <td className="r num">
                   {c.answered ? (
@@ -115,25 +230,101 @@ export function CallsTable({
                     <span className="muted">—</span>
                   )}
                 </td>
-                <td className="r">
-                  {c.record ? (
-                    <a
-                      className="icon-btn"
-                      href={c.record}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      aria-label="Escuchar la grabación"
-                    >
-                      <IconPlay />
-                    </a>
-                  ) : null}
+                <td className="c">
+                  {c.analysis ? <ScoreChip nota={c.analysis.nota} onClick={() => setAnalysis(c.id)} /> : null}
                 </td>
+                <td className="r">{c.record ? <PlayButton track={trackOf(c)} /> : null}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
     </div>
+  );
+}
+
+const STATUS: Record<string, string> = { won: "Ganado", lost: "Perdido", open: "Abierto" };
+const COURSES: Record<string, string> = {
+  fs: "Full Stack",
+  ai: "IA",
+  cs: "Ciberseguridad",
+  ds: "Data Science",
+};
+
+/** El lead en el CRM: de dónde vino y cómo acabó. */
+function LeadCard({ lead }: { lead: NumberHistory["lead"] }) {
+  if (!lead) return <p className="lead-card muted">Este número no está en el CRM (hoja S2L).</p>;
+  const status = lead.status ? (STATUS[lead.status] ?? lead.status) : null;
+  return (
+    <section className="lead-card" aria-label="El lead en el CRM">
+      <div className="lead-head">
+        <SourceChip source={lead.source} />
+        {status ? (
+          <span className={`chip ${lead.status === "won" ? "ok" : lead.status === "lost" ? "ko" : ""}`}>
+            {status}
+          </span>
+        ) : null}
+        {lead.deals > 1 ? <span className="muted small">{lead.deals} deals</span> : null}
+      </div>
+      <dl>
+        {lead.source?.campaign ? (
+          <>
+            <dt>Campaña</dt>
+            <dd>{lead.source.campaign}</dd>
+          </>
+        ) : null}
+        {lead.source?.crm ? (
+          <>
+            <dt title="utm_source / utm_medium, tal cual en el CRM">En el CRM</dt>
+            <dd>{lead.source.crm}</dd>
+          </>
+        ) : null}
+        {lead.course ? (
+          <>
+            <dt>Curso</dt>
+            <dd>{COURSES[lead.course] ?? lead.course}</dd>
+          </>
+        ) : null}
+        {lead.createdMs ? (
+          <>
+            <dt>Entró</dt>
+            <dd>
+              {capitalize(fmtDayShort(localDay(lead.createdMs)))} · {time(lead.createdMs)}
+            </dd>
+          </>
+        ) : null}
+        {lead.stage ? (
+          <>
+            <dt>Etapa</dt>
+            <dd>{lead.stage}</dd>
+          </>
+        ) : null}
+        {lead.offer || lead.offerMs ? (
+          <>
+            <dt>Oferta</dt>
+            <dd>{lead.offer ? lead.offer.replaceAll("_", " ").toLowerCase() : "sí"}</dd>
+          </>
+        ) : null}
+        {lead.lostReason ? (
+          <>
+            <dt>Motivo de pérdida</dt>
+            <dd>{lead.lostReason}</dd>
+          </>
+        ) : null}
+        {lead.price && lead.status === "won" ? (
+          <>
+            <dt>Precio</dt>
+            <dd>
+              {lead.price.toLocaleString("es-ES", {
+                style: "currency",
+                currency: "EUR",
+                maximumFractionDigits: 0,
+              })}
+            </dd>
+          </>
+        ) : null}
+      </dl>
+    </section>
   );
 }
 
@@ -173,6 +364,7 @@ export function NumberDrawer({ number, onClose }: { number: string | null; onClo
           </button>
         </header>
         <div className="body">
+          {h ? <LeadCard lead={h.lead} /> : null}
           {q.isLoading ? (
             <div style={{ padding: 20, display: "grid", gap: 10 }}>
               <Skeleton h={40} />
@@ -192,7 +384,11 @@ export function NumberDrawer({ number, onClose }: { number: string | null; onClo
                     {c.answered ? fmtDuration(c.talk) : (STATES[c.state ?? ""] ?? "Sin respuesta")}
                   </div>
                 </div>
-                <TypeChip isNew={c.isNew} />
+                <span className="hist-tags">
+                  <CallbackFlag callback={c.callback} />
+                  <TypeChip isNew={c.isNew} />
+                </span>
+                {c.record && c.answered ? <PlayButton track={trackOf(c)} /> : null}
               </div>
             ))
           )}

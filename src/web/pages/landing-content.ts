@@ -6,7 +6,7 @@ export const SITE = {
   name: "Ringover 4Geeks",
   title: "Analítica de llamadas e IA para Ringover | Ringover 4Geeks",
   description:
-    "Convierte las llamadas de Ringover en decisiones: 9 métricas por comercial, la jornada en tiempo real, alertas automáticas y un conector MCP para preguntar a Claude o ChatGPT. Un producto de 4Geeks.",
+    "Convierte las llamadas de Ringover en decisiones: 10 métricas por comercial, la jornada en tiempo real, alertas automáticas y un conector MCP para preguntar a Claude o ChatGPT. Un producto de 4Geeks.",
   publisher: "4Geeks Academy",
   publisherUrl: "https://4geeks.com",
 };
@@ -45,7 +45,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "¿Cómo se conecta con Claude o ChatGPT?",
-    a: "Mediante un servidor MCP con 15 herramientas de solo lectura. En claude.ai y ChatGPT se añade como conector con la cuenta de cada persona (OAuth); en Claude Code o Cursor, con un token personal con caducidad. Puedes preguntar por todo el equipo, por una persona o por un grupo de comerciales.",
+    a: "Mediante un servidor MCP con 19 herramientas de solo lectura. En claude.ai y ChatGPT se añade como conector con la cuenta de cada persona (OAuth); en Claude Code o Cursor, con un token personal con caducidad. Puedes preguntar por todo el equipo, por una persona o por un grupo de comerciales.",
   },
   {
     q: "¿Puede la IA cambiar algo en Ringover?",

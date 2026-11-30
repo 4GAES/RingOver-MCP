@@ -42,10 +42,10 @@ test.describe("sin sesión", () => {
   });
 });
 
-test("el resumen muestra las 9 métricas, la frase y el equipo", async ({ page }) => {
+test("el resumen muestra las 10 métricas, la frase y el equipo", async ({ page }) => {
   await loggedIn(page);
   await page.goto(`/?desde=${lastWorkday()}`);
-  await expect(page.locator(".kpi")).toHaveCount(9);
+  await expect(page.locator(".kpi")).toHaveCount(10);
   for (const name of [
     "Llamadas",
     "Llamadas nuevas",
@@ -68,7 +68,8 @@ test("el resumen muestra las 9 métricas, la frase y el equipo", async ({ page }
 
 test("los presets y las flechas cambian el periodo en la URL", async ({ page }) => {
   await loggedIn(page);
-  await page.getByRole("button", { name: "Semana", exact: true }).click();
+  // «30 días» (no «Semana»: los lunes la semana es solo hoy y la URL no cambia).
+  await page.getByRole("button", { name: "30 días", exact: true }).click();
   await expect(page).toHaveURL(/desde=/);
   await page.getByRole("button", { name: "Hoy", exact: true }).click();
   await expect(page).not.toHaveURL(/desde=/);
@@ -93,7 +94,7 @@ test("el listado filtra por llamadas nuevas y abre el historial de un número", 
   await expect(page).toHaveURL(/tipo=nuevas/);
   const chips = page.locator("table.calls tbody .chip", { hasText: /Nueva|Antigua/ });
   await expect(chips.first()).toHaveText("Nueva");
-  expect(await chips.filter({ hasText: "Antigua" }).count()).toBe(0);
+  await expect(chips.filter({ hasText: "Antigua" })).toHaveCount(0);
   await page.locator(".contact button").first().click();
   await expect(page.getByRole("dialog")).toContainText("llamada");
   await page.keyboard.press("Escape");
