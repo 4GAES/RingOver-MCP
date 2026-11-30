@@ -188,7 +188,7 @@ describe("rellamadas olvidadas 🚨", () => {
     }
   });
 
-  it("los análisis anteriores (versión 1) se rehacen para sacar la rellamada, después de los nuevos", async () => {
+  it("los análisis anteriores (versión 1) se rehacen para sacar la rellamada (las llamadas más recientes primero)", async () => {
     const { db, a } = await seeded();
     db.prepare("UPDATE call_analyses SET schema_v = 1").run();
     expect(a.status().pending).toBe(2);

@@ -47,7 +47,7 @@ interface CallRow {
 }
 
 const MAX_ATTEMPTS = 3;
-/** Versión actual del análisis: los de versiones anteriores se rehacen (los nuevos van antes). */
+/** Versión actual del análisis: los de versiones anteriores se rehacen (las llamadas más recientes, antes). */
 export const ANALYSIS_VERSION = 3;
 export const MODEL_SCHEMA = jsonSchemaOf(modelAnalysisSchema);
 const PARTIAL_SCHEMA = jsonSchemaOf(partialNotesSchema);
@@ -149,7 +149,7 @@ export class CallAnalyzer {
            AND (a.cdr_id IS NULL OR (a.status = 'error' AND a.attempts < ${MAX_ATTEMPTS} AND a.updated_ms < ?)
                 OR (a.status = 'ok' AND a.schema_v < ${ANALYSIS_VERSION}))
            ${this.transcriptSql}
-         ORDER BY (a.status = 'ok'), c.start_ms DESC LIMIT ?`,
+         ORDER BY c.start_ms DESC LIMIT ?`,
       )
       .all(
         this.o.minSeconds,
