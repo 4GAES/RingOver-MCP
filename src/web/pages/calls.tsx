@@ -142,6 +142,8 @@ export function CallsPage() {
               ["contestadas", "Contestadas"],
               ["no_contestadas", "No contestadas"],
               ["vendidas", "Con venta 🏆"],
+              ["olvidadas", "Rellamada olvidada 🚨"],
+              ["rellamadas", "Pidió que le llamaran"],
             ],
             "Resultado",
           )}

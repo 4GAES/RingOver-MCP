@@ -82,24 +82,25 @@ flowchart LR
 2. [Por qué existe](#-por-qué-existe)
 3. [Qué hace](#-qué-hace)
 4. [Pregúntale a la IA](#-pregúntale-a-la-ia)
-5. [Las 9 métricas](#-las-9-métricas)
+5. [Las 10 métricas](#-las-10-métricas)
 6. [Transcripción y análisis de cada llamada](#️-transcripción-y-análisis-de-cada-llamada)
 7. [La copa: en qué llamada se vendió](#-la-copa-en-qué-llamada-se-vendió)
-8. [Origen del lead y calidad por fuente](#-origen-del-lead-y-calidad-por-fuente)
-9. [El servidor MCP](#-el-servidor-mcp)
-10. [API para el CRM](#-api-para-el-crm)
-11. [Cuánto cuesta](#-cuánto-cuesta)
-12. [De dónde sale cada dato](#-de-dónde-sale-cada-dato)
-13. [Arquitectura](#️-arquitectura)
-14. [Sincronización](#-sincronización)
-15. [Acceso, seguridad y privacidad](#-acceso-seguridad-y-privacidad)
-16. [Landing pública, SEO y AIO](#-landing-pública-seo-y-aio)
-17. [Arranque en local](#-arranque-en-local)
-18. [Configuración](#️-configuración)
-19. [Despliegue](#-despliegue)
-20. [Tests](#-tests)
-21. [API HTTP](#️-api-http)
-22. [Estructura del proyecto](#️-estructura-del-proyecto)
+8. [🚨 Rellamadas olvidadas](#-rellamadas-olvidadas)
+9. [Origen del lead y calidad por fuente](#-origen-del-lead-y-calidad-por-fuente)
+10. [El servidor MCP](#-el-servidor-mcp)
+11. [API para el CRM](#-api-para-el-crm)
+12. [Cuánto cuesta](#-cuánto-cuesta)
+13. [De dónde sale cada dato](#-de-dónde-sale-cada-dato)
+14. [Arquitectura](#️-arquitectura)
+15. [Sincronización](#-sincronización)
+16. [Acceso, seguridad y privacidad](#-acceso-seguridad-y-privacidad)
+17. [Landing pública, SEO y AIO](#-landing-pública-seo-y-aio)
+18. [Arranque en local](#-arranque-en-local)
+19. [Configuración](#️-configuración)
+20. [Despliegue](#-despliegue)
+21. [Tests](#-tests)
+22. [API HTTP](#️-api-http)
+23. [Estructura del proyecto](#️-estructura-del-proyecto)
 
 ---
 
@@ -152,12 +153,13 @@ Ringover registra cada llamada, pero no responde a lo que un jefe de equipo se p
 
 | | Función | Qué te da |
 |---|---|---|
-| 📊 | **Resumen** | Las 9 métricas del día o de cualquier rango, comparadas con el mismo tramo anterior (hoy, **hasta la misma hora**), tabla por comercial, evolución, ritmo por hora y duración de las conversaciones |
+| 📊 | **Resumen** | Las 10 métricas del día o de cualquier rango, comparadas con el mismo tramo anterior (hoy, **hasta la misma hora**), tabla por comercial, evolución, ritmo por hora y duración de las conversaciones |
 | 🕒 | **Jornada** | La línea de tiempo del día de cada comercial: cuándo estuvo conectado, en «no molestar» y cada llamada en su hora real |
 | 🔎 | **Llamadas** | Listado con filtros (nuevas, resultado, **con venta**, duración, teléfono, **fuente**, **campaña** y **origen en el CRM**), ordenable por fecha o por fuente, y el historial completo de cada número |
 | 📝 | **Transcripciones** | La transcripción que ya hace Ringover, con quién habla (Comercial / Cliente) y en qué minuto, dentro de la ficha de cada llamada |
 | 🎙️ | **Análisis con IA** | Cada llamada contestada, también las cortas: objeciones del estudiante, discurso del comercial, nota de 0 a 10 por fase y temas normalizados, en un JSON |
 | 🏆 | **Copa en las ventas** | La última llamada contestada antes de cada venta (deal ganado en el CRM) lleva una copa, con fecha e importe |
+| 🚨 | **Rellamadas olvidadas** | Quien pidió que le llamaran en otro momento y nadie lo hizo: aviso en la llamada, filtro, métrica por comercial, alerta y lista para el MCP |
 | 🎧 | **Escuchar** | Reproductor dentro de la app (barra fija, ±10 s, hasta 2×) que lee el audio directamente de Ringover |
 | 🎯 | **Origen del lead** | Google Ads, Meta, TikTok, YouTube, SEO, IAs… con los mismos canales que 4Geeks Center, campaña incluida |
 | 📈 | **Calidad por fuente** | Por fuente y por campaña: contactados, conversaciones de 5 min, primera llamada, ofertas, ventas, facturación, datos falsos, «no contesta» y nota de la IA |
@@ -189,7 +191,7 @@ Conecta el MCP a Claude o ChatGPT y pregunta en lenguaje natural. Debajo, la her
 
 ---
 
-## 📊 Las 9 métricas
+## 📊 Las 10 métricas
 
 Las definiciones viven en **un solo sitio**, [`src/shared/metrics.ts`](src/shared/metrics.ts), y las usan igual el panel, la API y el MCP. Los días se cuentan en **hora de Madrid**.
 
@@ -204,6 +206,7 @@ Las definiciones viven en **un solo sitio**, [`src/shared/metrics.ts`](src/share
 | Calidad | **+15 min** | Contestadas con 15 minutos o más de conversación |
 | | **−5 min** | Contestadas con menos de 5 minutos (las no contestadas no cuentan) |
 | | **Nuevas +15 min** | Primeras conversaciones de 15 minutos o más |
+| | **Rellamadas olvidadas 🚨** | La persona pidió que se le llamara en otro momento (o el comercial quedó en llamarle), ese momento pasó hace más de 2 h y nadie le ha vuelto a llamar. Cuenta para quien hizo esa llamada, el día de esa llamada. Sale del análisis con IA |
 
 **Reglas que se cumplen siempre**
 
@@ -309,6 +312,19 @@ La app ya lee los deals de **ActiveCampaign**. Cuando un contacto **compró**, l
 
 ---
 
+## 🚨 Rellamadas olvidadas
+
+«Ahora no puedo, ¿me llamas por la tarde?» es un compromiso, no una objeción. La IA lo saca de cada llamada (`rellamada`: si lo pidió, cómo lo dijo y, si se puede, el día y la hora) y la app vigila que se cumpla.
+
+- **Cuándo vence.** A la hora que dijo; si solo dijo el día, a las 19:00 de ese día; si no dijo nada, al día siguiente. Si no dijo el día y cae en fin de semana, el lunes.
+- **Cuándo es 🚨.** Pasaron **2 horas** desde que venció y nadie le ha vuelto a llamar. Cuenta cualquier llamada saliente al número (aunque no conteste y aunque sea de otro comercial) o una entrante contestada. Antes de vencer sale ⏰.
+- **Dónde se ve.** 🚨 en la columna Resultado de Llamadas, en el historial del número y en la tabla de Análisis, con el texto completo al pasar el ratón; una franja roja en la ficha del análisis; filtros «Rellamada olvidada 🚨» y «Pidió que le llamaran».
+- **Cuenta en las mediciones.** Es la métrica **Rellamadas olvidadas** (sube = malo) del Resumen, de la tabla por comercial y del MCP; en Análisis hay una tarjeta que lleva a esas llamadas y el número de cada comercial.
+- **En el MCP.** `alertas` avisa por comercial (nivel alto); `seguimientos_pendientes` las pone las primeras, las más retrasadas arriba; `llamadas` filtra con `resultado: "olvidadas"`; el `informe` tiene su sección.
+- **«No es buen momento»** queda solo para el momento vital (trabajo, dinero, prioridades). «Ahora no puedo hablar» ya no cuenta como objeción. Los análisis anteriores se rehacen solos con la regla nueva.
+
+---
+
 ## 🎯 Origen del lead y calidad por fuente
 
 ### De dónde sale
@@ -380,7 +396,7 @@ La pantalla **IA** del panel tiene cuatro pestañas (Conectar, Tokens, Actividad
 
 | Herramienta | Qué hace | 👥 Grupo |
 |---|---|:-:|
-| `resumen` | Las 9 métricas de un día o rango, con comparación y desglose por comercial | ✓ |
+| `resumen` | Las 10 métricas de un día o rango, con comparación y desglose por comercial | ✓ |
 | `evolucion` | Serie por día, semana o mes (hasta 400 días) | ✓ |
 | `comparar` | Dos periodos cualesquiera, frente a frente | ✓ |
 | `ranking` | Comerciales ordenados por cualquier métrica | ✓ |
@@ -667,9 +683,9 @@ npm run test:e2e
 
 | Capa | Qué cubre |
 |---|---|
-| **Unitarios** (Vitest, 150) | Métricas y reglas de «nueva», periodos y horario de verano, presencia, clientes de Ringover y ActiveCampaign (límite, reintentos, cortacircuitos), señales, selección de comerciales, **transcripciones** (quién habla, importación incremental), **análisis con IA** (esquema estricto, corrección del JSON, llamadas largas, topes de gasto, temas normalizados, análisis desde el texto), **origen de los leads** (canales del Center, YouTube, importaciones en bloque, campañas), **ventas** (la copa en la última llamada), API del CRM, login con Google y Center, sesiones, tokens, OAuth, formulario y LOPD |
+| **Unitarios** (Vitest, 159) | Métricas y reglas de «nueva», periodos y horario de verano, presencia, clientes de Ringover y ActiveCampaign (límite, reintentos, cortacircuitos), señales, selección de comerciales, **transcripciones** (quién habla, importación incremental), **análisis con IA** (esquema estricto, corrección del JSON, llamadas largas, topes de gasto, temas normalizados, análisis desde el texto), **origen de los leads** (canales del Center, YouTube, importaciones en bloque, campañas), **ventas** (la copa en la última llamada), **rellamadas** (cuándo vence, fin de semana, 🚨 y su métrica), API del CRM, login con Google y Center, sesiones, tokens, OAuth, formulario y LOPD |
 | **Aceptación del MCP** (63 comprobaciones) | Con el cliente MCP oficial contra un servidor real: protocolo, las 19 herramientas, **coherencia entre herramientas** (el equipo es la suma de los comerciales y un grupo, la suma de sus miembros), validación, seguridad (401, CORS, OAuth) y rendimiento |
-| **E2E** (Playwright, 63) | Escritorio y móvil: landing, login, panel, selección de comerciales, análisis con IA (página, ficha, transcripción y descarga del JSON), copa y filtro «Con venta», fuentes (ordenar, filtrar, campañas y origen en el CRM), reproductor y enlaces «escuchar», IA y tokens, usuarios, páginas legales, aviso de cookies y «nada se sale de la pantalla» de 320 a 1280 px |
+| **E2E** (Playwright, 66) | Escritorio y móvil: landing, login, panel, selección de comerciales, análisis con IA (página, ficha, transcripción y descarga del JSON), copa y filtro «Con venta», 🚨 rellamadas olvidadas (Análisis, Llamadas y Resumen), fuentes (ordenar, filtrar, campañas y origen en el CRM), reproductor y enlaces «escuchar», IA y tokens, usuarios, páginas legales, aviso de cookies y «nada se sale de la pantalla» de 320 a 1280 px |
 
 La batería de aceptación también corre contra producción:
 

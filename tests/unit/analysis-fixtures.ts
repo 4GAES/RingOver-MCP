@@ -46,6 +46,7 @@ export const goodAnalysis = (over: Partial<ModelAnalysis> = {}): ModelAnalysis =
     justificacion: "Buena conversación, cierre algo débil.",
   },
   temas: ["Financiación", "salidas profesionales", "  Horarios del bootcamp."],
+  rellamada: { pedida: false, cuando: "", fecha: "", hora: "" },
   ...over,
 });
 

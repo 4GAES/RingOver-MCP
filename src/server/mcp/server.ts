@@ -16,7 +16,7 @@ import {
 } from "../../shared/time";
 import type { DB } from "../db";
 import { analysisList, analysisSummary } from "../queries/analysis";
-import { alerts, bestHours, compareAgents, pendingFollowUps } from "../queries/insights";
+import { alerts, bestHours, compareAgents, forgottenCallbacks, pendingFollowUps } from "../queries/insights";
 import {
   agentDetail,
   agentRefs,
@@ -178,6 +178,7 @@ const BASE_INSTRUCTIONS = `Datos de llamadas de Ringover del equipo comercial de
 - Para una visión rápida usa 'resumen'; para "qué está pasando" usa 'alertas'; para accionables usa 'seguimientos_pendientes'; para un informe listo para compartir usa 'informe'.
 - Para fechas relativas ("esta semana", "el mes pasado"…) usa el parámetro 'periodo' en vez de calcular fechas.
 - Para un grupo de comerciales ("Ana, Luis y Marta", "el equipo de Ana") pasa 'comerciales' con sus nombres: todas las cifras pasan a ser solo de ese grupo. Para uno solo, 'comercial'.
+- 🚨 Rellamada olvidada: la persona pidió que se le llamara en otro momento (o el comercial quedó en llamarle), ya pasó y nadie le ha llamado. Salen en 'alertas', 'seguimientos_pendientes', 'llamadas' (resultado=olvidadas) y en la métrica rellamadas_olvidadas.
 - Para saber qué se dijo en las llamadas (objeciones, discurso del comercial, nota y temas) usa 'analisis_llamadas' (cada llamada) y 'objeciones_y_temas' (lo agregado).
 - Si dudas de una definición, usa 'definiciones' o el recurso ringover://definiciones.`;
 
@@ -504,10 +505,10 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
         comerciales: comercialesArg,
         tipo: z.enum(["nuevas", "antiguas"]).optional(),
         resultado: z
-          .enum(["contestadas", "no_contestadas", "vendidas"])
+          .enum(["contestadas", "no_contestadas", "vendidas", "olvidadas", "rellamadas"])
           .optional()
           .describe(
-            "«vendidas»: llamadas a quien acabó comprando (deal ganado en el CRM), hasta el día de la venta",
+            "«vendidas»: llamadas a quien acabó comprando (deal ganado en el CRM), hasta el día de la venta. «rellamadas»: la persona pidió que se le llamara en otro momento (o el comercial quedó en llamarle). «olvidadas» (🚨): de esas, las que vencieron hace más de 2 h sin que nadie le volviera a llamar",
           ),
         duracion: z.enum(["mas15", "menos5", "entre5y15"]).optional(),
         numero: z.string().optional().describe("Teléfono del contacto (cualquier formato)"),
@@ -572,6 +573,14 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
               ? {
                   fecha: new Date(c.sale.wonMs).toLocaleDateString("es-ES", { timeZone: TZ }),
                   importe_eur: c.sale.price,
+                }
+              : null,
+            rellamada: c.callback
+              ? {
+                  estado: c.callback.state,
+                  alerta: c.callback.state === "olvidada" ? "🚨 nadie le ha vuelto a llamar" : null,
+                  pidio: c.callback.when,
+                  vence: new Date(c.callback.dueMs).toLocaleString("es-ES", { timeZone: TZ }),
                 }
               : null,
             contestada: c.answered,
@@ -795,7 +804,7 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
     {
       title: "Seguimientos pendientes",
       description:
-        "Leads con una primera conversación buena a los que nadie ha vuelto a llamar desde hace días, del equipo, de un comercial o de un grupo. Ordenados por la duración de esa conversación (los más calientes primero). Muy útil para priorizar el trabajo de hoy.",
+        "Lo que hay que llamar hoy, del equipo, de un comercial o de un grupo: primero las 🚨 rellamadas olvidadas (la persona pidió que se le llamara en otro momento, ya pasó y nadie le ha llamado; las más retrasadas primero) y después los leads con una primera conversación buena a los que nadie ha vuelto a llamar desde hace días (los más calientes primero).",
       inputSchema: {
         minutos_minimos: z
           .number()
@@ -821,8 +830,19 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
           who: who.ids,
           limit: a.limite,
         });
+        const olvidadas = forgottenCallbacks(db, {
+          lookbackDays: a.ultimos_dias,
+          who: who.ids,
+          limit: a.limite,
+        });
         return {
           comercial: who.name,
+          rellamadas_olvidadas: {
+            criterio:
+              "🚨 Pidió que se le llamara en otro momento (según el análisis con IA), ya pasó hace más de 2 h y nadie le ha vuelto a llamar",
+            total: olvidadas.total,
+            rellamadas: olvidadas.rellamadas,
+          },
           criterio: `Primera conversación de ${a.minutos_minimos}+ min en los últimos ${a.ultimos_dias} días y sin ninguna llamada después durante ${a.dias_sin_llamar}+ días`,
           total: r.total,
           mostrados: r.seguimientos.length,
@@ -917,6 +937,14 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
     resumen: a.resumen,
     objeciones: a.objeciones.map((o) => `${o.categoria}${o.resuelta ? " (resuelta)" : ""}: ${o.detalle}`),
     siguiente_paso: a.discurso_vendedor.siguiente_paso,
+    rellamada: a.rellamada
+      ? {
+          pidio: a.rellamada.cuando,
+          vence: a.rellamada.vence,
+          estado: a.rellamada.estado,
+          alerta: a.rellamada.estado === "olvidada" ? "🚨 nadie le ha vuelto a llamar" : null,
+        }
+      : null,
     temas: a.temas,
     escuchar: a.llamada.grabacion ? listenUrl(a.llamada.id, Date.parse(a.llamada.fecha)) : null,
   });
@@ -1347,6 +1375,18 @@ function buildReport(
       `## Señales (${al.referencia})`,
       "",
       ...al.alertas.map((a) => `- ${icon[a.nivel]} **${a.comercial}** · ${a.señal}: ${a.detalle}`),
+    );
+  }
+  const fc = forgottenCallbacks(db, { lookbackDays: 14, limit: 5, who: ids });
+  if (fc.total) {
+    lines.push(
+      "",
+      `## 🚨 Rellamadas olvidadas (${fc.total})`,
+      "",
+      ...fc.rellamadas.map(
+        (r) =>
+          `- ${r.numero}${r.contacto ? ` (${r.contacto})` : ""} · ${r.comercial} · pidió «${r.pidio || "más tarde"}» el ${r.llamada} · vencía el ${r.vence}`,
+      ),
     );
   }
   const f = pendingFollowUps(db, { limit: 5, who: ids });

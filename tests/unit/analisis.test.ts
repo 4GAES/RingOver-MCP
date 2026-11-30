@@ -115,7 +115,7 @@ describe("análisis de llamadas", () => {
     expect(list).toMatchObject({ elegibles: 2, analizadas: 2, pendientes: 0 });
     const one = list.llamadas.find((x) => x.duracion.conversacion_s === 420);
     expect(one).toMatchObject({
-      version: 1,
+      version: 2,
       llamada: { comercial: "Nombre1 Apellido", sentido: "saliente", nueva: true },
       duracion: { conversacion: "7 min" },
       calificacion: { nota: 7.5, cierre: 6 },
@@ -182,6 +182,7 @@ describe("análisis de llamadas", () => {
           puntos_fuertes: [],
           a_mejorar: [],
           temas: ["becas"],
+          rellamada: { pedida: false, cuando: "", fecha: "", hora: "" },
         };
       return goodAnalysis();
     });

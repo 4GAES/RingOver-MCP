@@ -3,6 +3,7 @@ import { type CallAnalysis, INTEREST, OBJECTION_CATEGORIES, PHASES, type Phase }
 import { capitalize, fmtDayShort } from "../../shared/format";
 import { localDay } from "../../shared/time";
 import { useCallAnalysis, useCallTranscript } from "../lib/api";
+import { CallbackNote } from "./callback";
 import { IconX } from "./icons";
 import { PlayButton } from "./player";
 import { Skeleton } from "./ui";
@@ -59,6 +60,7 @@ export function AnalysisDetail({ a }: { a: CallAnalysis }) {
   return (
     <div className="analysis">
       <section>
+        <CallbackNote a={a} />
         <p className="analysis-summary">{a.resumen}</p>
         <div className="analysis-meta">
           <span className="chip">Interés: {INTEREST[a.interes_estudiante]}</span>

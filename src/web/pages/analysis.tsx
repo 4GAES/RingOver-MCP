@@ -3,6 +3,7 @@ import { type CallAnalysis, INTEREST, OBJECTION_CATEGORIES, PHASES, type Phase }
 import { fmtDayShort, fmtInt } from "../../shared/format";
 import { localDay } from "../../shared/time";
 import { AnalysisDrawer, fmtScore, ScoreChip } from "../components/analysis";
+import { CallbackFlag, callbackOf } from "../components/callback";
 import { SaleCup } from "../components/calls";
 import { IconAlert, IconDown, IconSort, IconUp, IconX } from "../components/icons";
 import { PeriodBar } from "../components/period-bar";
@@ -10,7 +11,7 @@ import { PlayButton } from "../components/player";
 import { Empty, Skeleton } from "../components/ui";
 import { useAnalysisList, useAnalysisSummary } from "../lib/api";
 import { usePeriod } from "../lib/period";
-import { setParams, useLocation } from "../lib/router";
+import { Link, setParams, useLocation } from "../lib/router";
 import { useSelection } from "../lib/selection";
 
 // Análisis de cada llamada con IA: objeciones, discurso, nota y temas, del día o de un periodo.
@@ -95,6 +96,21 @@ export function AnalysisPage() {
             }
             sub={`${fmtInt(s.interes.alto)} alto · ${fmtInt(s.interes.medio)} medio · ${fmtInt(s.interes.bajo)} bajo`}
           />
+          <Stat
+            label="Rellamadas olvidadas 🚨"
+            value={fmtInt(s.rellamadas.olvidadas)}
+            alert={s.rellamadas.olvidadas > 0}
+            href={
+              s.rellamadas.olvidadas > 0
+                ? `/llamadas?${new URLSearchParams({ desde: p.from, hasta: p.to, resultado: "olvidadas", ...(sel.key ? { comerciales: sel.key } : {}) })}`
+                : undefined
+            }
+            sub={
+              s.rellamadas.pedidas
+                ? `de ${fmtInt(s.rellamadas.pedidas)} que pidieron que les llamaran luego${s.rellamadas.pendientes ? ` · ${fmtInt(s.rellamadas.pendientes)} aún a tiempo` : ""}`
+                : "nadie pidió que le llamaran luego"
+            }
+          />
         </div>
       )}
 
@@ -178,8 +194,19 @@ export function AnalysisPage() {
                   <div className="phase-bars">
                     {s.por_comercial.map((a) => (
                       <div key={a.comercial} className="phase-row">
-                        <span title={`${a.comercial} · ${a.llamadas} llamadas analizadas`}>
+                        <span
+                          title={`${a.comercial} · ${a.llamadas} llamadas analizadas${a.rellamadas_olvidadas ? ` · ${a.rellamadas_olvidadas} rellamadas olvidadas` : ""}`}
+                        >
                           {a.comercial} <span className="muted">· {fmtInt(a.llamadas)}</span>
+                          {a.rellamadas_olvidadas ? (
+                            <span
+                              className="agent-cb"
+                              aria-label={`${a.rellamadas_olvidadas} rellamadas olvidadas`}
+                            >
+                              {" "}
+                              🚨 {fmtInt(a.rellamadas_olvidadas)}
+                            </span>
+                          ) : null}
                         </span>
                         <span className="phase-track" aria-hidden="true">
                           <i style={{ width: `${((a.nota_media ?? 0) / 10) * 100}%` }} />
@@ -363,15 +390,40 @@ function TopicCloud({
   );
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
-  return (
-    <div className="card stat">
+function Stat({
+  label,
+  value,
+  sub,
+  alert = false,
+  href,
+}: {
+  label: string;
+  value: string;
+  sub: string;
+  alert?: boolean;
+  /** Si se pasa, la tarjeta lleva a esas llamadas. */
+  href?: string;
+}) {
+  const body = (
+    <>
       <span className="stat-label">{label}</span>
       <b className="stat-value" title={value}>
         {value}
       </b>
       <span className="stat-sub">{sub}</span>
-    </div>
+    </>
+  );
+  const cls = `card stat${alert ? " alert" : ""}`;
+  return href ? (
+    <Link
+      className={`${cls} stat-link`}
+      href={href}
+      aria-label={`${label}: ${value}. ${sub}. Ver esas llamadas`}
+    >
+      {body}
+    </Link>
+  ) : (
+    <div className={cls}>{body}</div>
   );
 }
 
@@ -470,6 +522,7 @@ function AnalysisTable({
                     : null
                 }
               />
+              <CallbackFlag callback={callbackOf(a)} />
             </td>
             <td>
               {a.objeciones.length === 0 ? (

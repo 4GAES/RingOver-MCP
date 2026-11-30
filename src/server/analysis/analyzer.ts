@@ -4,6 +4,7 @@ import { localDay, localIso, localToUtc, TZ } from "../../shared/time";
 import type { DB } from "../db";
 import { errMsg, log } from "../log";
 import { agentRefs, UNASSIGNED } from "../queries/metrics";
+import { callbackDueMs } from "./callback";
 import { splitMp3 } from "./mp3";
 import { type ContentPart, type OpenRouterClient, parseModelJson } from "./openrouter";
 import { contextText, mergePrompt, partPrompt, repairPrompt, systemPrompt } from "./prompt";
@@ -46,6 +47,8 @@ interface CallRow {
 }
 
 const MAX_ATTEMPTS = 3;
+/** Versión actual del análisis: los de versiones anteriores se rehacen (los nuevos van antes). */
+export const ANALYSIS_VERSION = 2;
 export const MODEL_SCHEMA = jsonSchemaOf(modelAnalysisSchema);
 const PARTIAL_SCHEMA = jsonSchemaOf(partialNotesSchema);
 
@@ -95,7 +98,8 @@ export class CallAnalyzer {
           .prepare(
             `SELECT COUNT(*) AS n FROM calls c LEFT JOIN call_analyses a ON a.cdr_id = c.cdr_id
              WHERE ${CallAnalyzer.eligibleSql} AND c.start_ms >= ? ${this.transcriptSql}
-               AND (a.cdr_id IS NULL OR (a.status = 'error' AND a.attempts < ${MAX_ATTEMPTS}))`,
+               AND (a.cdr_id IS NULL OR (a.status = 'error' AND a.attempts < ${MAX_ATTEMPTS})
+                    OR (a.status = 'ok' AND a.schema_v < ${ANALYSIS_VERSION}))`,
           )
           .get(this.o.minSeconds, since) as { n: number }
       ).n,
@@ -142,9 +146,10 @@ export class CallAnalyzer {
          FROM calls c LEFT JOIN call_analyses a ON a.cdr_id = c.cdr_id
          WHERE ${CallAnalyzer.eligibleSql} AND c.start_ms >= ?
            AND c.start_ms + (c.total_s + 180) * 1000 < ?
-           AND (a.cdr_id IS NULL OR (a.status = 'error' AND a.attempts < ${MAX_ATTEMPTS} AND a.updated_ms < ?))
+           AND (a.cdr_id IS NULL OR (a.status = 'error' AND a.attempts < ${MAX_ATTEMPTS} AND a.updated_ms < ?)
+                OR (a.status = 'ok' AND a.schema_v < ${ANALYSIS_VERSION}))
            ${this.transcriptSql}
-         ORDER BY c.start_ms DESC LIMIT ?`,
+         ORDER BY (a.status = 'ok'), c.start_ms DESC LIMIT ?`,
       )
       .all(
         this.o.minSeconds,
@@ -468,8 +473,10 @@ export function buildAnalysis(
   meta: { model: string; costUsd: number | null; now: number },
 ): CallAnalysis {
   const c = m.calificacion;
+  const r = m.rellamada;
+  const due = callbackDueMs(row.start_ms, r);
   return {
-    version: 1,
+    version: ANALYSIS_VERSION,
     llamada: {
       id: row.cdr_id,
       fecha: localIso(row.start_ms),
@@ -499,6 +506,17 @@ export function buildAnalysis(
         }
       : null,
     temas: topics.map((t) => t.label),
+    rellamada:
+      r?.pedida && due !== null
+        ? {
+            pedida: true,
+            cuando: r.cuando,
+            fecha: r.fecha,
+            hora: r.hora,
+            vence: new Date(due).toISOString(),
+            estado: null,
+          }
+        : null,
     analisis: { modelo: meta.model, fecha: new Date(meta.now).toISOString(), coste_usd: meta.costUsd },
   };
 }

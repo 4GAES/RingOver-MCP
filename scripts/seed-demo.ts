@@ -574,6 +574,16 @@ for (const row of analyzable) {
         : "",
     },
     temas: real ? [apick(TOPICS), apick(TOPICS), apick(TOPICS)] : [],
+    // «Llámame en otro momento»: sobre todo en conversaciones cortas (la persona no podía hablar).
+    rellamada:
+      real && ar() < (row.incall_s < 240 ? 0.35 : 0.08)
+        ? apick([
+            { pedida: true, cuando: "por la tarde", fecha: "", hora: "" },
+            { pedida: true, cuando: "a las cinco de la tarde", fecha: "", hora: "17:00" },
+            { pedida: true, cuando: "mañana a primera hora", fecha: "", hora: "" },
+            { pedida: true, cuando: "sobre las dos, que estoy libre", fecha: "", hora: "14:00" },
+          ])
+        : { pedida: false, cuando: "", fecha: "", hora: "" },
   };
   const at = row.start_ms + (row.total_s + 300) * 1000;
   const topics = canonicalTopics(db, m.temas, at);

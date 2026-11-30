@@ -3,6 +3,7 @@ import {
   type AnalysisStatus,
   type AnalysisSummary,
   type CallAnalysis,
+  type CallbackState,
   INTEREST,
   type Interest,
   OBJECTION_CATEGORIES,
@@ -13,6 +14,7 @@ import {
 import { contactKey } from "../../shared/format";
 import { normalizeTopic } from "../analysis/store";
 import type { DB } from "../db";
+import { callbackStateSql } from "./callbacks";
 import { campaignLabelSql } from "./campaigns";
 import { leadSourceOf, saleSql, userWhere, type Who } from "./metrics";
 import { resolvePeriod } from "./period";
@@ -27,6 +29,7 @@ function withRecording(r: {
   lead_campaign?: string | null;
   sale_won_ms?: number | null;
   sale_price?: number | null;
+  cb_state?: string | null;
 }): CallAnalysis {
   const a = JSON.parse(r.data) as CallAnalysis;
   a.llamada.grabacion = r.record_url || null;
@@ -35,12 +38,15 @@ function withRecording(r: {
   a.llamada.venta = r.sale_won_ms
     ? { fecha: new Date(r.sale_won_ms).toISOString(), importe_eur: r.sale_price ?? null }
     : null;
+  if (a.rellamada) a.rellamada.estado = (r.cb_state as CallbackState | null) ?? null;
   return a;
 }
 
 /** Columnas de la llamada que se añaden al JSON guardado al leerlo. */
 const SALE = saleSql("c");
-const LIVE_COLS = `c.record_url, c.lead_source, (SELECT ${campaignLabelSql("ld")} FROM lead_deals ld WHERE ld.deal_id = c.lead_deal_id) AS lead_campaign,
+const liveCols = (
+  now = Date.now(),
+) => `c.record_url, ${callbackStateSql("c", now, "a.callback_due_ms")} AS cb_state, c.lead_source, (SELECT ${campaignLabelSql("ld")} FROM lead_deals ld WHERE ld.deal_id = c.lead_deal_id) AS lead_campaign,
   (SELECT ld.won_ms FROM lead_deals ld WHERE ${SALE} ORDER BY ld.won_ms LIMIT 1) AS sale_won_ms,
   (SELECT ld.price FROM lead_deals ld WHERE ${SALE} ORDER BY ld.won_ms LIMIT 1) AS sale_price`;
 
@@ -114,7 +120,7 @@ export function analysisList(
     ).n,
   );
   const rows = db
-    .prepare(`SELECT a.data, ${LIVE_COLS} ${base} ORDER BY c.start_ms DESC LIMIT ?`)
+    .prepare(`SELECT a.data, ${liveCols(now)} ${base} ORDER BY c.start_ms DESC LIMIT ?`)
     .all(...ap, Math.min(Math.max(f.limit ?? 500, 1), 1000)) as { data: string; record_url: string | null }[];
   return {
     periodo: { desde: p.from, hasta: p.to },
@@ -129,7 +135,7 @@ export function analysisList(
 export function analysisFor(db: DB, cdrId: number): CallAnalysis | null {
   const r = db
     .prepare(
-      `SELECT a.data, ${LIVE_COLS} FROM call_analyses a JOIN calls c ON c.cdr_id = a.cdr_id WHERE a.cdr_id = ? AND a.status = 'ok'`,
+      `SELECT a.data, ${liveCols()} FROM call_analyses a JOIN calls c ON c.cdr_id = a.cdr_id WHERE a.cdr_id = ? AND a.status = 'ok'`,
     )
     .get(cdrId) as { data: string; record_url: string | null } | undefined;
   return r ? withRecording(r) : null;
@@ -152,8 +158,19 @@ const round1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 1
 export function analysisSummary(db: DB, f: AnalysisFilters, now = Date.now()): AnalysisSummary {
   const { p, w, params } = where(f, now);
   const base = `FROM call_analyses a JOIN calls c ON c.cdr_id = a.cdr_id WHERE ${[...w, "a.status = 'ok'"].join(" AND ")}`;
-  const rows = db.prepare(`SELECT a.data ${base}`).all(...params) as { data: string }[];
+  const rows = db
+    .prepare(`SELECT a.data, ${callbackStateSql("c", now, "a.callback_due_ms")} AS cb_state ${base}`)
+    .all(...params) as { data: string; cb_state: CallbackState | null }[];
   const all = rows.map((r) => JSON.parse(r.data) as CallAnalysis);
+  const states = rows.map((r) => r.cb_state);
+  const rellamadas = { pedidas: 0, olvidadas: 0, pendientes: 0, hechas: 0 };
+  for (const st of states) {
+    if (!st) continue;
+    rellamadas.pedidas++;
+    if (st === "olvidada") rellamadas.olvidadas++;
+    else if (st === "pendiente") rellamadas.pendientes++;
+    else rellamadas.hechas++;
+  }
   const real = all.filter((a) => a.conversacion_real && a.calificacion);
   const avg = (xs: number[]) => (xs.length ? round1(xs.reduce((s, x) => s + x, 0) / xs.length) : null);
 
@@ -167,11 +184,12 @@ export function analysisSummary(db: DB, f: AnalysisFilters, now = Date.now()): A
   >;
   for (const a of all) interes[a.interes_estudiante] = (interes[a.interes_estudiante] ?? 0) + 1;
 
-  const byAgent = new Map<string, { id: number | null; notas: number[]; n: number }>();
-  for (const a of all) {
+  const byAgent = new Map<string, { id: number | null; notas: number[]; n: number; olvidadas: number }>();
+  for (const [i, a] of all.entries()) {
     const k = a.llamada.comercial;
-    const e = byAgent.get(k) ?? { id: a.llamada.comercial_id, notas: [], n: 0 };
+    const e = byAgent.get(k) ?? { id: a.llamada.comercial_id, notas: [], n: 0, olvidadas: 0 };
     e.n++;
+    if (states[i] === "olvidada") e.olvidadas++;
     if (a.calificacion) e.notas.push(a.calificacion.nota);
     byAgent.set(k, e);
   }
@@ -208,8 +226,15 @@ export function analysisSummary(db: DB, f: AnalysisFilters, now = Date.now()): A
     nota_media: avg(real.map((a) => a.calificacion?.nota ?? 0)),
     notas_por_fase,
     interes,
+    rellamadas,
     por_comercial: [...byAgent]
-      .map(([comercial, e]) => ({ comercial, comercial_id: e.id, llamadas: e.n, nota_media: avg(e.notas) }))
+      .map(([comercial, e]) => ({
+        comercial,
+        comercial_id: e.id,
+        llamadas: e.n,
+        nota_media: avg(e.notas),
+        rellamadas_olvidadas: e.olvidadas,
+      }))
       .sort((a, b) => (b.nota_media ?? -1) - (a.nota_media ?? -1) || b.llamadas - a.llamadas),
     objeciones: [...objs]
       .map(([categoria, e]) => ({
@@ -235,7 +260,7 @@ export function analysesByNumber(db: DB, number: string, limit = 100): CallAnaly
   if (!key) return null;
   const rows = db
     .prepare(
-      `SELECT a.data, ${LIVE_COLS} FROM call_analyses a JOIN calls c ON c.cdr_id = a.cdr_id
+      `SELECT a.data, ${liveCols()} FROM call_analyses a JOIN calls c ON c.cdr_id = a.cdr_id
        WHERE c.contact_key = ? AND a.status = 'ok' ORDER BY c.start_ms DESC LIMIT ?`,
     )
     .all(key, limit) as { data: string; record_url: string | null }[];
@@ -268,7 +293,7 @@ export function analysesUpdatedSince(
   }
   const rows = db
     .prepare(
-      `SELECT a.data, ${LIVE_COLS}, a.updated_ms, a.cdr_id FROM call_analyses a JOIN calls c ON c.cdr_id = a.cdr_id
+      `SELECT a.data, ${liveCols()}, a.updated_ms, a.cdr_id FROM call_analyses a JOIN calls c ON c.cdr_id = a.cdr_id
        WHERE ${w.join(" AND ")} ORDER BY a.updated_ms, a.cdr_id LIMIT ?`,
     )
     .all(...params, limit + 1) as {

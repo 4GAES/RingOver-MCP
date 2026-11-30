@@ -83,12 +83,13 @@ export function saveAnalysis(
       ).run(id, i, o.categoria, o.resuelta ? 1 : 0, o.cita || o.detalle || null);
     });
     db.prepare(
-      `INSERT INTO call_analyses (cdr_id, status, attempts, data, nota, conversacion_real, model, cost_usd, audio_s, error, created_ms, updated_ms)
-       VALUES (?, 'ok', COALESCE((SELECT attempts FROM call_analyses WHERE cdr_id = ?), 0) + 1, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+      `INSERT INTO call_analyses (cdr_id, status, attempts, data, nota, conversacion_real, model, cost_usd, audio_s, error, created_ms, updated_ms, callback_due_ms, schema_v)
+       VALUES (?, 'ok', COALESCE((SELECT attempts FROM call_analyses WHERE cdr_id = ?), 0) + 1, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
        ON CONFLICT(cdr_id) DO UPDATE SET status = 'ok', attempts = excluded.attempts, data = excluded.data,
          nota = excluded.nota, conversacion_real = excluded.conversacion_real, model = excluded.model,
          cost_usd = COALESCE(call_analyses.cost_usd, 0) + COALESCE(excluded.cost_usd, 0),
-         audio_s = excluded.audio_s, error = NULL, updated_ms = excluded.updated_ms`,
+         audio_s = excluded.audio_s, error = NULL, updated_ms = excluded.updated_ms,
+         callback_due_ms = excluded.callback_due_ms, schema_v = excluded.schema_v`,
     ).run(
       id,
       id,
@@ -100,6 +101,8 @@ export function saveAnalysis(
       meta.audioS,
       now,
       now,
+      a.rellamada?.pedida && a.rellamada.vence ? Date.parse(a.rellamada.vence) : null,
+      a.version,
     );
     db.exec("COMMIT");
   } catch (e) {

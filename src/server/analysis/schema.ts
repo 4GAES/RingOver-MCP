@@ -16,6 +16,14 @@ export const objectionSchema = z.object({
   resuelta: z.boolean(),
 });
 
+/** «Llámame en otro momento» (o el comercial quedó en llamarle): no es una objeción. */
+export const callbackSchema = z.object({
+  pedida: z.boolean(),
+  cuando: text(120),
+  fecha: text(10),
+  hora: text(5),
+});
+
 export const modelAnalysisSchema = z.object({
   conversacion_real: z.boolean(),
   resumen: text(1200),
@@ -39,6 +47,7 @@ export const modelAnalysisSchema = z.object({
     justificacion: text(800),
   }),
   temas: z.array(text(80)).max(10),
+  rellamada: callbackSchema,
 });
 
 /** Notas de un trozo de una llamada larga (se unen después en el análisis final). */
@@ -53,6 +62,7 @@ export const partialNotesSchema = z.object({
   puntos_fuertes: z.array(text(300)).max(5),
   a_mejorar: z.array(text(300)).max(5),
   temas: z.array(text(80)).max(10),
+  rellamada: callbackSchema,
 });
 
 /** JSON Schema para `response_format` (sin `$schema`, que algunos proveedores rechazan). */

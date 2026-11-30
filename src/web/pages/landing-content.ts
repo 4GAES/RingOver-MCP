@@ -6,7 +6,7 @@ export const SITE = {
   name: "Ringover 4Geeks",
   title: "Analítica de llamadas e IA para Ringover | Ringover 4Geeks",
   description:
-    "Convierte las llamadas de Ringover en decisiones: 9 métricas por comercial, la jornada en tiempo real, alertas automáticas y un conector MCP para preguntar a Claude o ChatGPT. Un producto de 4Geeks.",
+    "Convierte las llamadas de Ringover en decisiones: 10 métricas por comercial, la jornada en tiempo real, alertas automáticas y un conector MCP para preguntar a Claude o ChatGPT. Un producto de 4Geeks.",
   publisher: "4Geeks Academy",
   publisherUrl: "https://4geeks.com",
 };

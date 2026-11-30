@@ -371,7 +371,7 @@ export function Landing() {
             <div className="lp-wrap">
               <Reveal>
                 <p className="lp-kicker">El panel</p>
-                <h2>Las 9 métricas de llamadas que de verdad dicen cómo va el día</h2>
+                <h2>Las 10 métricas de llamadas que de verdad dicen cómo va el día</h2>
                 <p className="lp-lead">
                   Volumen, tiempo y calidad de las llamadas de Ringover, por comercial. Cada persona se
                   compara consigo misma, y hoy se compara con el mismo día de la semana pasada hasta la misma

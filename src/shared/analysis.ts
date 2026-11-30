@@ -13,7 +13,7 @@ export const OBJECTION_CATEGORIES = {
   confianza: "Confianza en la academia",
   alternativas: "Compara con otras opciones",
   decision_compartida: "Lo tiene que consultar",
-  momento: "No es buen momento",
+  momento: "No es buen momento para estudiar",
   contenido: "Contenido del programa",
   idioma: "Idioma",
   otra: "Otra",
@@ -41,6 +41,29 @@ export interface Objection {
   resuelta: boolean;
 }
 
+/**
+ * «Llámame en otro momento»: el estudiante pidió (o aceptó) que le llamaran más tarde, o el
+ * comercial quedó en llamarle en un momento concreto. No es una objeción: es un compromiso.
+ */
+export interface CallbackRequest {
+  pedida: boolean;
+  /** Cómo lo dijo, breve: «por la tarde», «mañana a las 17:00», «la semana que viene». */
+  cuando: string;
+  /** Día pedido (AAAA-MM-DD) si se puede deducir; "" si no. */
+  fecha: string;
+  /** Hora pedida (HH:MM) si la dijo; "" si no. */
+  hora: string;
+}
+
+/** Cómo va una rellamada: aún no toca, ya se le llamó o venció sin que nadie le llamara (🚨). */
+export type CallbackState = "pendiente" | "hecha" | "olvidada";
+
+export const CALLBACK_STATES: Record<CallbackState, string> = {
+  pendiente: "Pendiente de llamar",
+  hecha: "Se le volvió a llamar",
+  olvidada: "Nadie le volvió a llamar",
+};
+
 /** Lo que devuelve la IA al escuchar la llamada. */
 export interface ModelAnalysis {
   conversacion_real: boolean;
@@ -57,11 +80,16 @@ export interface ModelAnalysis {
   };
   calificacion: Record<Phase, number> & { nota: number; justificacion: string };
   temas: string[];
+  /** Falta en los análisis anteriores al 30-nov-2026 (versión 1). */
+  rellamada?: CallbackRequest;
 }
 
 /** El JSON de una llamada analizada (versión 1): datos de la llamada + análisis. */
-export interface CallAnalysis extends Omit<ModelAnalysis, "calificacion"> {
-  version: 1;
+export interface CallAnalysis extends Omit<ModelAnalysis, "calificacion" | "rellamada"> {
+  /** 2: con «rellamada» y «No es buen momento» solo para el momento vital. */
+  version: 1 | 2;
+  /** Si pidió que le llamaran en otro momento, cuándo vence y cómo va (se calcula al leer). */
+  rellamada?: (CallbackRequest & { vence: string | null; estado: CallbackState | null }) | null;
   llamada: {
     id: number;
     fecha: string;
@@ -117,11 +145,15 @@ export interface AnalysisSummary {
   nota_media: number | null;
   notas_por_fase: Record<Phase, number | null>;
   interes: Record<Interest, number>;
+  /** Llamadas en las que pidió que le llamaran en otro momento, y cómo van. */
+  rellamadas: { pedidas: number; olvidadas: number; pendientes: number; hechas: number };
   por_comercial: {
     comercial: string;
     comercial_id: number | null;
     llamadas: number;
     nota_media: number | null;
+    /** 🚨 Le pidieron que llamara en otro momento, ya pasó y nadie llamó. */
+    rellamadas_olvidadas: number;
   }[];
   objeciones: {
     categoria: ObjectionCategory;

@@ -145,3 +145,36 @@ test("el panel lateral del análisis se ve entero: ni el JSON ni la transcripci�
     await page.keyboard.press("Escape");
   }
 });
+
+test("🚨 quien pidió que le llamaran en otro momento y nadie le llamó: en Análisis, en Llamadas y en Resumen", async ({
+  page,
+}) => {
+  await loggedIn(page);
+  const day = lastWorkday();
+  await page.goto(`/analisis?desde=${day}`);
+  const tile = page.locator(".ana-stats .stat", { hasText: "Rellamadas olvidadas" });
+  await expect(tile.locator(".stat-value")).not.toHaveText("0");
+  const n = Number(await tile.locator(".stat-value").textContent());
+
+  // En la tabla del análisis lleva el aviso, y su ficha explica qué pidió.
+  await page
+    .locator("table.ana-table tr", { has: page.locator(".cb-flag.olvidada") })
+    .first()
+    .click();
+  const drawer = page.getByRole("dialog", { name: "Análisis de la llamada" });
+  await expect(drawer.locator(".cb-note.olvidada")).toContainText("nadie le ha vuelto a llamar");
+  await page.keyboard.press("Escape");
+
+  // La tarjeta lleva a esas llamadas, todas con 🚨.
+  await tile.click();
+  await expect(page).toHaveURL(/resultado=olvidadas/);
+  const rows = page.locator("table.calls tbody tr");
+  await expect(rows).toHaveCount(n);
+  await expect(rows.filter({ hasNot: page.locator(".cb-flag.olvidada") })).toHaveCount(0);
+  await expect(rows.first().locator(".cb-flag")).toHaveAttribute("aria-label", /Pidió que le llamaran/);
+
+  // Y cuenta en las mediciones del Resumen (equipo y por comercial).
+  await page.goto(`/?desde=${day}`);
+  await expect(page.locator('.kpi[data-metric="rellamadas_olvidadas"] .kpi-value')).toHaveText(String(n));
+  await expect(page.locator("table").getByRole("button", { name: /Olvidadas/ })).toBeVisible();
+});

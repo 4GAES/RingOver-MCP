@@ -2754,7 +2754,7 @@ button.chip {
 
 .ana-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 14px;
 }
@@ -3175,7 +3175,7 @@ button.link {
 
 @media (max-width: 1080px) {
   .ana-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -3790,4 +3790,77 @@ details.transcript summary {
 .sale-cup svg {
   width: 16px;
   height: 16px;
+}
+
+/* 🚨 Rellamada olvidada (pidió que le llamaran en otro momento y nadie lo hizo) · ⏰ aún no toca */
+.cb-flag {
+  display: inline-grid;
+  place-items: center;
+  margin-left: 6px;
+  font-size: 14px;
+  line-height: 1;
+  vertical-align: -1px;
+  cursor: help;
+}
+
+.cb-flag.pendiente {
+  filter: grayscale(0.35);
+  opacity: 0.8;
+}
+
+.hist-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hist-tags .cb-flag {
+  margin-left: 0;
+}
+
+.cb-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.cb-note.olvidada {
+  background: var(--bad-wash);
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.stat.alert .stat-value {
+  color: var(--bad);
+}
+
+.stat.alert {
+  box-shadow: inset 0 0 0 1px var(--bad-wash);
+}
+
+a.stat-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.stat-link:hover {
+  background: var(--bad-wash);
+}
+
+a.stat-link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.agent-cb {
+  color: var(--bad);
+  font-weight: 600;
+  white-space: nowrap;
 }

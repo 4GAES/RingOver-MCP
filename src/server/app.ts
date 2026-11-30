@@ -122,7 +122,7 @@ const ANALYSIS_OFF: AnalysisStatus = {
 const callsQuery = periodQuery.extend({
   agent: z.coerce.number().int().min(0).optional(),
   tipo: z.enum(["nuevas", "antiguas"]).optional(),
-  resultado: z.enum(["contestadas", "no_contestadas", "vendidas"]).optional(),
+  resultado: z.enum(["contestadas", "no_contestadas", "vendidas", "olvidadas", "rellamadas"]).optional(),
   duracion: z.enum(["mas15", "menos5", "entre5y15"]).optional(),
   numero: z.string().max(32).optional(),
   fuente: z.enum([...(Object.keys(SOURCES) as [keyof typeof SOURCES]), "ninguna"]).optional(),

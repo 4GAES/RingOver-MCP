@@ -42,7 +42,7 @@ test.describe("sin sesión", () => {
   });
 });
 
-test("el resumen muestra las 9 métricas, la frase y el equipo", async ({ page }) => {
+test("el resumen muestra las 10 métricas, la frase y el equipo", async ({ page }) => {
   await loggedIn(page);
   await page.goto(`/?desde=${lastWorkday()}`);
   await expect(page.locator(".kpi")).toHaveCount(9);

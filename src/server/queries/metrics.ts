@@ -1,3 +1,4 @@
+import type { CallbackState } from "../../shared/analysis";
 import type {
   AgentDetail,
   AgentOption,
@@ -22,13 +23,15 @@ import { type CallCampaign, type LeadSource, SOURCES, type SourceKey } from "../
 import { addDays, dayList, localDay, localToUtc, startOfWeek } from "../../shared/time";
 import { type DB, getState } from "../db";
 import { connectedSeconds } from "../sync/presence";
+import { callbackDueSql, callbackStateSql } from "./callbacks";
 import { campaignKeySql, campaignLabelSql, crmOriginSql, NO_CAMPAIGN } from "./campaigns";
 import { type ComparePeriod, comparePeriod, type Period, resolvePeriod } from "./period";
 
 /** user_id para las llamadas sin comercial (entrantes perdidas en centralita). */
 export const UNASSIGNED = 0;
 
-const AGG = `
+/** Métricas de un grupo de llamadas. `now` decide qué rellamadas ya vencieron. */
+const agg = (now: number) => `
   COUNT(*) AS llamadas,
   COALESCE(SUM(is_answered), 0) AS contestadas,
   COALESCE(SUM(is_new), 0) AS nuevas,
@@ -40,7 +43,8 @@ const AGG = `
   COALESCE(SUM(is_new AND is_answered AND incall_s >= ${LARGA_S}), 0) AS nuevas_mas15,
   COALESCE(SUM(direction = 'out'), 0) AS salientes,
   COALESCE(SUM(direction = 'in'), 0) AS entrantes,
-  COALESCE(SUM(direction = 'in' AND is_answered = 0), 0) AS perdidas`;
+  COALESCE(SUM(direction = 'in' AND is_answered = 0), 0) AS perdidas,
+  COALESCE(SUM((${callbackStateSql("calls", now)}) = 'olvidada'), 0) AS rellamadas_olvidadas`;
 
 type AggRow = Omit<Metrics, "tiempo_conectado" | "tiempo_disponible"> & { k?: string | number | null };
 
@@ -67,7 +71,7 @@ function aggregate(
   db: DB,
   startMs: number,
   endMs: number,
-  opts: { who?: Who; groupBy?: "user" | "day" | "hour" } = {},
+  opts: { who?: Who; groupBy?: "user" | "day" | "hour"; now?: number } = {},
 ): AggRow[] {
   const where = ["internal = 0", "start_ms >= ?", "start_ms < ?"];
   const params: (number | string)[] = [startMs, endMs];
@@ -84,7 +88,7 @@ function aggregate(
         : opts.groupBy === "hour"
           ? "hour"
           : null;
-  const sql = `SELECT ${key ? `${key} AS k,` : ""} ${AGG} FROM calls WHERE ${where.join(" AND ")} ${
+  const sql = `SELECT ${key ? `${key} AS k,` : ""} ${agg(opts.now ?? Date.now())} FROM calls WHERE ${where.join(" AND ")} ${
     key ? `GROUP BY ${key}` : ""
   }`;
   return db.prepare(sql).all(...params) as unknown as AggRow[];
@@ -205,7 +209,7 @@ function series(db: DB, p: Period, who?: Who, now = Date.now()): Overview["serie
   const startMs = localToUtc(from);
   const endMs = p.endMs;
   const byDay = new Map<string, AggRow>();
-  for (const r of aggregate(db, startMs, endMs, { who, groupBy: "day" })) byDay.set(String(r.k), r);
+  for (const r of aggregate(db, startMs, endMs, { who, now, groupBy: "day" })) byDay.set(String(r.k), r);
 
   const since = presenceSince(db);
   const dayPoint = (day: string): SeriesPoint => {
@@ -310,10 +314,10 @@ export function overview(
   const selected = who?.length ? who : undefined;
 
   const cur = new Map(
-    aggregate(db, p.startMs, p.endMs, { who: selected, groupBy: "user" }).map((r) => [Number(r.k), r]),
+    aggregate(db, p.startMs, p.endMs, { now, who: selected, groupBy: "user" }).map((r) => [Number(r.k), r]),
   );
   const prev = new Map(
-    aggregate(db, c.startMs, c.endMs, { who: selected, groupBy: "user" }).map((r) => [Number(r.k), r]),
+    aggregate(db, c.startMs, c.endMs, { now, who: selected, groupBy: "user" }).map((r) => [Number(r.k), r]),
   );
   const since = presenceSince(db);
   const curPres =
@@ -342,8 +346,8 @@ export function overview(
   }));
   agents.sort((a, b) => b.current.llamadas - a.current.llamadas || a.agent.name.localeCompare(b.agent.name));
 
-  const [totRow] = aggregate(db, p.startMs, p.endMs, { who: selected });
-  const [prevRow] = aggregate(db, c.startMs, c.endMs, { who: selected });
+  const [totRow] = aggregate(db, p.startMs, p.endMs, { now, who: selected });
+  const [prevRow] = aggregate(db, c.startMs, c.endMs, { now, who: selected });
   return {
     period: info(p),
     compare: { ...info(c), label: c.label },
@@ -378,8 +382,8 @@ export function agentDetail(
   if (!refs.has(userId)) return null;
   const p = resolvePeriod(from, to, now);
   const c = comparePeriod(p, now);
-  const [cur] = aggregate(db, p.startMs, p.endMs, { who: userId });
-  const [prev] = aggregate(db, c.startMs, c.endMs, { who: userId });
+  const [cur] = aggregate(db, p.startMs, p.endMs, { now, who: userId });
+  const [prev] = aggregate(db, c.startMs, c.endMs, { now, who: userId });
   return {
     agent: refFor(refs, userId),
     live: liveStates(db, now).get(userId) ?? null,
@@ -452,8 +456,11 @@ export interface CallFilters {
   /** Selección de varios comerciales (se suma a `agent` si vienen los dos). */
   agents?: readonly number[];
   tipo?: "nuevas" | "antiguas";
-  /** «vendidas»: llamadas a quien compró, hechas hasta el día de la venta. */
-  resultado?: "contestadas" | "no_contestadas" | "vendidas";
+  /**
+   * «vendidas»: llamadas a quien compró, hechas hasta el día de la venta. «olvidadas»: pidió que le
+   * llamaran en otro momento, venció y nadie le llamó (🚨). «rellamadas»: todas las que lo pidieron.
+   */
+  resultado?: "contestadas" | "no_contestadas" | "vendidas" | "olvidadas" | "rellamadas";
   duracion?: "mas15" | "menos5" | "entre5y15";
   numero?: string;
   /** Fuente del lead; "ninguna" = llamadas sin deal en el CRM. */
@@ -493,6 +500,9 @@ type CallDbRow = {
   lead_crm: string | null;
   sale_won_ms: number | null;
   sale_price: number | null;
+  cb_state: CallbackState | null;
+  cb_due_ms: number | null;
+  cb_cuando: string | null;
 };
 
 const toItem = (r: CallDbRow, refs: Map<number, AgentRef>): CallItem => ({
@@ -513,6 +523,8 @@ const toItem = (r: CallDbRow, refs: Map<number, AgentRef>): CallItem => ({
   analysis: r.analyzed ? { nota: r.nota } : null,
   source: leadSourceOf(r.lead_source, r.lead_campaign, r.lead_created_ms, r.lead_crm),
   sale: r.sale_won_ms ? { wonMs: r.sale_won_ms, price: r.sale_price } : null,
+  callback:
+    r.cb_state && r.cb_due_ms ? { state: r.cb_state, dueMs: r.cb_due_ms, when: r.cb_cuando || null } : null,
 });
 
 /**
@@ -529,7 +541,9 @@ export function saleSql(c: string): string {
 }
 const SALE_SQL = saleSql("calls");
 
-const CALL_COLS =
+const callCols = (now: number) =>
+  `${callbackStateSql("calls", now)} AS cb_state, ${callbackDueSql("calls")} AS cb_due_ms, ` +
+  "(SELECT json_extract(ca.data, '$.rellamada.cuando') FROM call_analyses ca WHERE ca.cdr_id = calls.cdr_id AND ca.status = 'ok') AS cb_cuando, " +
   "cdr_id, start_ms, user_id, direction, is_answered, last_state, incall_s, total_s, ringing_s, contact_number, contact_name, is_new, record_url, tags, lead_source, " +
   `(SELECT ${campaignLabelSql("ld")} FROM lead_deals ld WHERE ld.deal_id = calls.lead_deal_id) AS lead_campaign, ` +
   "(SELECT ld.created_ms FROM lead_deals ld WHERE ld.deal_id = calls.lead_deal_id) AS lead_created_ms, " +
@@ -571,6 +585,8 @@ export function listCalls(db: DB, f: CallFilters, now = Date.now()): CallsPage {
   if (f.resultado === "contestadas") where.push("is_answered = 1");
   if (f.resultado === "no_contestadas") where.push("is_answered = 0");
   if (f.resultado === "vendidas") where.push(`EXISTS (SELECT 1 FROM lead_deals ld WHERE ${SALE_SQL})`);
+  if (f.resultado === "olvidadas") where.push(`(${callbackStateSql("calls", now)}) = 'olvidada'`);
+  if (f.resultado === "rellamadas") where.push(`${callbackDueSql("calls")} IS NOT NULL`);
   if (f.duracion === "mas15") where.push(`is_answered = 1 AND incall_s >= ${LARGA_S}`);
   if (f.duracion === "menos5") where.push(`is_answered = 1 AND incall_s < ${CORTA_S}`);
   if (f.duracion === "entre5y15")
@@ -623,7 +639,7 @@ export function listCalls(db: DB, f: CallFilters, now = Date.now()): CallsPage {
     const offset = f.cursor?.startsWith("o:") ? Math.max(0, Number(f.cursor.slice(2)) || 0) : 0;
     const rows = db
       .prepare(
-        `SELECT ${CALL_COLS} FROM calls WHERE ${where.join(" AND ")}
+        `SELECT ${callCols(now)} FROM calls WHERE ${where.join(" AND ")}
          ORDER BY ${SOURCE_ORDER}, start_ms DESC, cdr_id DESC LIMIT ? OFFSET ?`,
       )
       .all(...params, limit + 1, offset) as unknown as CallDbRow[];
@@ -649,7 +665,7 @@ export function listCalls(db: DB, f: CallFilters, now = Date.now()): CallsPage {
   const dir = asc ? "ASC" : "DESC";
   const rows = db
     .prepare(
-      `SELECT ${CALL_COLS} FROM calls WHERE ${where.join(" AND ")} ORDER BY start_ms ${dir}, cdr_id ${dir} LIMIT ?`,
+      `SELECT ${callCols(now)} FROM calls WHERE ${where.join(" AND ")} ORDER BY start_ms ${dir}, cdr_id ${dir} LIMIT ?`,
     )
     .all(...params, limit + 1) as unknown as CallDbRow[];
   const page = rows.slice(0, limit);
@@ -663,7 +679,7 @@ export function listCalls(db: DB, f: CallFilters, now = Date.now()): CallsPage {
 
 export function callById(db: DB, id: number): CallItem | null {
   const r = db
-    .prepare(`SELECT ${CALL_COLS} FROM calls WHERE cdr_id = ? AND internal = 0`)
+    .prepare(`SELECT ${callCols(Date.now())} FROM calls WHERE cdr_id = ? AND internal = 0`)
     .get(id) as unknown as CallDbRow | undefined;
   return r ? toItem(r, agentRefs(db)) : null;
 }
@@ -673,7 +689,7 @@ export function numberHistory(db: DB, number: string): NumberHistory | null {
   if (!key) return null;
   const rows = db
     .prepare(
-      `SELECT ${CALL_COLS} FROM calls WHERE contact_key = ? AND internal = 0 ORDER BY start_ms DESC LIMIT 500`,
+      `SELECT ${callCols(Date.now())} FROM calls WHERE contact_key = ? AND internal = 0 ORDER BY start_ms DESC LIMIT 500`,
     )
     .all(key) as unknown as CallDbRow[];
   const refs = agentRefs(db);
@@ -736,7 +752,9 @@ export function liveTeam(db: DB, extra: StatusExtra = {}, now = Date.now()): Liv
   const refs = agentRefs(db);
   const today = localDay(now);
   const startMs = localToUtc(today);
-  const todayAgg = new Map(aggregate(db, startMs, now + 1, { groupBy: "user" }).map((r) => [Number(r.k), r]));
+  const todayAgg = new Map(
+    aggregate(db, startMs, now + 1, { now, groupBy: "user" }).map((r) => [Number(r.k), r]),
+  );
   const live = liveStates(db, now);
   const agents = [...live.entries()]
     .filter(([id, l]) => l.connected || todayAgg.has(id))
@@ -787,7 +805,7 @@ export function metricsFor(
   now = Date.now(),
 ): { period: Period; metrics: Metrics } {
   const p = resolvePeriod(from, to, now);
-  const [row] = aggregate(db, p.startMs, p.endMs, { who });
+  const [row] = aggregate(db, p.startMs, p.endMs, { who, now });
   return { period: p, metrics: toMetrics(row, presenceTotal(db, p.startMs, p.endMs, who)) };
 }
 

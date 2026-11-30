@@ -1,4 +1,5 @@
 // Contrato de la API interna: lo comparten el servidor y el panel.
+import type { CallbackState } from "./analysis";
 import type { Metrics } from "./metrics";
 
 import type { LeadSource } from "./sources";
@@ -140,6 +141,11 @@ export interface CallItem {
   source?: LeadSource | null;
   /** Si ese contacto compró (deal ganado en el CRM) y esta llamada es de antes de la venta o de ese día. */
   sale?: { wonMs: number; price: number | null } | null;
+  /**
+   * Pidió que le llamaran en otro momento (según el análisis con IA): cuándo vence y cómo va.
+   * «olvidada» = venció hace más de 2 h y nadie le ha vuelto a llamar (🚨).
+   */
+  callback?: { state: CallbackState; dueMs: number; when: string | null } | null;
 }
 
 export interface CallsPage {

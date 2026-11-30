@@ -321,6 +321,13 @@ const MIGRATIONS: string[] = [
     fetched_ms     INTEGER NOT NULL
   );
   `,
+  // 11 — «Llámame en otro momento»: cuándo vence la rellamada pedida y versión del análisis
+  // (los de la versión 1 se reanalizan para sacarla y reclasificar «No es buen momento»).
+  `
+  ALTER TABLE call_analyses ADD COLUMN callback_due_ms INTEGER;
+  ALTER TABLE call_analyses ADD COLUMN schema_v INTEGER NOT NULL DEFAULT 1;
+  CREATE INDEX call_analyses_callback ON call_analyses(callback_due_ms) WHERE callback_due_ms IS NOT NULL;
+  `,
 ];
 
 export function openDb(path: string): DB {
