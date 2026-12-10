@@ -25,7 +25,7 @@ import { type Leads, leadSchema } from "./leads";
 import { errMsg, log } from "./log";
 import type { McpLog } from "./mcp/log";
 import { registerOAuth } from "./mcp/oauth";
-import { createMcpServer, mcpCatalog } from "./mcp/server";
+import { createMcpServer, type McpContext, mcpCatalog } from "./mcp/server";
 import { connectionKey, newSessionId, ToolsSync, toolsVersion } from "./mcp/tools-sync";
 import {
   analysesByNumber,
@@ -84,6 +84,8 @@ export interface AppDeps {
   syncNow?: () => Promise<unknown>;
   /** Lee las grabaciones del CDN de Ringover (para los enlaces de audio del MCP). */
   recordings?: Recordings;
+  /** «El trozo en que se habla de X»: la IA lo busca en la transcripción (sin clave, no está). */
+  findMoments?: McpContext["findMoments"];
   now?: () => number;
 }
 
@@ -345,6 +347,7 @@ export function createApp(deps: AppDeps) {
         };
       },
       recording: (url) => recordings.get(url),
+      findMoments: deps.findMoments,
       notifyToolsChanged: notify,
       onToolCall: (e) =>
         deps.mcpLog.record({

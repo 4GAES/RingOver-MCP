@@ -176,8 +176,13 @@ export interface McpContext {
    * caduca y deja de valer si se revoca ese acceso. Sin él, 'audio_llamada' no está disponible.
    */
   audioLink?: (id: number, clip?: { fromS?: number; toS?: number }) => { url: string; expMs: number };
-  /** Descarga la grabación (para meter un trozo corto dentro de la respuesta). */
+  /** Descarga la grabación (para meter el audio dentro de la respuesta). */
   recording?: (url: string) => Promise<Uint8Array>;
+  /** La IA busca en la transcripción el momento en que se habla de un tema (sin clave, no está). */
+  findMoments?: (
+    id: number,
+    topic: string,
+  ) => Promise<{ moments: { fromS: number; toS: number; summary: string }[]; model: string }>;
   /**
    * La app que pregunta tiene una lista de herramientas vieja: antes del resultado se le manda
    * `notifications/tools/list_changed` para que la vuelva a pedir sola (sin reconectar).
@@ -185,9 +190,15 @@ export interface McpContext {
   notifyToolsChanged?: boolean;
 }
 
-/** Trozo más largo que puede ir dentro de la respuesta del MCP (el resto, por enlace). */
-export const MAX_INLINE_AUDIO_S = 60;
-const MAX_INLINE_AUDIO_BYTES = 1024 * 1024;
+/**
+ * Audio que cabe dentro de una respuesta del MCP; si piden más, va la primera parte y se dice
+ * desde dónde pedir la siguiente. Claude Code no lee respuestas de más de 16 MB y el audio va en
+ * base64 (+33 %): probado el 10-dic, 20 min (9,2 MB) entran y 29 min (14 MB) no.
+ */
+export const MAX_INLINE_AUDIO_S = 20 * 60;
+/** Ringover graba a 64 kbit/s (20 min ≈ 9,4 MB); 11 MB en base64 son ~15 MB, bajo el tope de 16. */
+const MAX_INLINE_AUDIO_BYTES = 11 * 1024 * 1024;
+const MAX_INLINE_LABEL = `${MAX_INLINE_AUDIO_S / 60} min`;
 
 export interface CatalogEntry {
   name: string;
@@ -224,7 +235,7 @@ const BASE_INSTRUCTIONS = `Datos de llamadas de Ringover del equipo comercial de
 - Para un grupo de comerciales ("Ana, Luis y Marta", "el equipo de Ana") pasa 'comerciales' con sus nombres: todas las cifras pasan a ser solo de ese grupo. Para uno solo, 'comercial'.
 - 🚨 Rellamada olvidada: la persona pidió que se le llamara en otro momento (o el comercial quedó en llamarle), ya pasó y nadie le ha llamado. Salen en 'alertas', 'seguimientos_pendientes', 'llamadas' (resultado=olvidadas) y en la métrica rellamadas_olvidadas.
 - Para saber qué se dijo en las llamadas (objeciones, discurso del comercial, nota y temas) usa 'analisis_llamadas' (cada llamada) y 'objeciones_y_temas' (lo agregado).
-- 🔊 Para oír o descargar la grabación de una llamada (entera o un trozo) usa 'audio_llamada': da un enlace al MP3 que vale 2 horas y se abre sin iniciar sesión. Tú no oyes el audio; dale el enlace a la persona. Si puedes ejecutar comandos, puedes descargarlo con ese enlace.
+- 🔊 Para oír o descargar la grabación de una llamada (entera, un trozo con 'desde'/'hasta' o el momento en que se habla de algo con 'tema', p. ej. «la objeción del precio») usa 'audio_llamada': da un enlace al MP3 que vale 2 horas y se abre sin iniciar sesión. Tú no oyes el audio; dale el enlace a la persona. Si puedes ejecutar comandos, puedes descargarlo con ese enlace.
 - 📅 Cita agendada: el comercial llegó a presentar el programa y quedaron en una próxima conversación con día (otra llamada, videollamada, visita…). «Ahora no puedo, llámame mañana a las 12» no es cita: es una rellamada. Filtra con 'llamadas' (resultado=citas) o 'analisis_llamadas' (cita=true); las cuentas por comercial y por programa están en 'objeciones_y_temas'.
 - Programa: «programa consultado» es por el que pregunta la persona en la llamada (lo saca la IA); «curso» del CRM es el del formulario por el que entró. Pueden no coincidir.
 - Si dudas de una definición, usa 'definiciones' o el recurso ringover://definiciones.`;
@@ -1283,19 +1294,26 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
     "audio_llamada",
     {
       title: "Audio de una llamada (MP3)",
-      description:
-        "Da la grabación de una llamada para oírla o descargarla: un enlace al MP3 que se abre en el navegador sin iniciar sesión y otro que lo descarga. Valen 2 horas y dejan de valer si se revoca tu acceso. Puede ser la llamada entera o un trozo ('desde' y 'hasta', por ejemplo el minuto que marca la transcripción de 'escuchar_llamada'). Con incluir_audio=true y un trozo de hasta 60 segundos, el audio va también dentro de la respuesta, para las apps que lo reproducen. Claude no oye el audio: para saber qué se dijo usa 'escuchar_llamada'. La llamada se indica por su id o por teléfono (la última contestada con grabación).",
+      description: `Da la grabación de una llamada para oírla o descargarla: un enlace al MP3 que se abre en el navegador sin iniciar sesión y otro que lo descarga. Valen 2 horas y dejan de valer si se revoca tu acceso. Puede ser la llamada entera, un trozo ('desde' y 'hasta', por ejemplo el minuto que marca la transcripción de 'escuchar_llamada') o el momento en que se habla de algo ('tema', por ejemplo «la objeción del precio»: la IA lo busca en la transcripción y corta ese trozo, y dice si se habla de ello en otros momentos). Con incluir_audio=true el audio va también dentro de la respuesta (Claude Code lo guarda como un archivo MP3), hasta ${MAX_INLINE_LABEL} por respuesta: si es más largo, va la primera parte y 'siguiente_parte' dice desde dónde pedir la siguiente. Claude no oye el audio: para saber qué se dijo usa 'escuchar_llamada'. La llamada se indica por su id o por teléfono (la última contestada con grabación).`,
       inputSchema: {
         id: z.number().int().positive().optional().describe("Id de la llamada"),
         numero: z.string().optional().describe("Teléfono: se usa su última llamada contestada con grabación"),
         desde: clockArg("Desde qué momento"),
         hasta: clockArg("Hasta qué momento"),
+        tema: z
+          .string()
+          .min(2)
+          .max(200)
+          .optional()
+          .describe(
+            "En vez de 'desde'/'hasta': de qué se habla en el trozo que quieres (p. ej. «la objeción del precio», «cuando agendan la cita»); la IA lo busca en la transcripción",
+          ),
         // Algunos clientes (o una lista de herramientas guardada de antes) lo mandan como texto.
         incluir_audio: z
           .union([z.boolean(), z.enum(["true", "false", "sí", "si", "no"])])
           .optional()
           .describe(
-            `true = mete también el audio en la respuesta (solo trozos de hasta ${MAX_INLINE_AUDIO_S} s)`,
+            `true = mete también el audio en la respuesta (hasta ${MAX_INLINE_LABEL}; si es más largo, en partes)`,
           ),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -1306,9 +1324,12 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
         if (!ctx.audioLink)
           throw new PeriodError("El audio solo se puede pedir por el MCP con un acceso válido");
         const audioLink = ctx.audioLink;
+        const topic = a.tema?.trim();
+        if (topic && (a.desde !== undefined || a.hasta !== undefined))
+          throw new PeriodError("Usa 'tema' o 'desde'/'hasta', no los dos a la vez");
         const c = recordedCall(a.id, a.numero);
-        const fromS = parseClock(a.desde);
-        const toS = parseClock(a.hasta);
+        let fromS = parseClock(a.desde);
+        let toS = parseClock(a.hasta);
         if (fromS === null) throw new PeriodError(`No entiendo 'desde' (${a.desde}): usa segundos o "m:ss"`);
         if (toS === null) throw new PeriodError(`No entiendo 'hasta' (${a.hasta}): usa segundos o "m:ss"`);
         if (fromS !== undefined && toS !== undefined && toS <= fromS)
@@ -1317,6 +1338,42 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
         const length = c.talk || c.total;
         if (fromS !== undefined && length && fromS >= length)
           throw new PeriodError(`La llamada dura ${clock(length)}: 'desde' se pasa del final`);
+        let tema: Record<string, unknown> | undefined;
+        if (topic) {
+          if (!ctx.findMoments)
+            throw new PeriodError(
+              "Buscar por tema necesita la IA, que no está activada en este servidor: usa 'desde' y 'hasta' (los minutos salen en la transcripción de 'escuchar_llamada')",
+            );
+          let found: Awaited<ReturnType<NonNullable<McpContext["findMoments"]>>>;
+          try {
+            found = await ctx.findMoments(c.id, topic);
+          } catch (e) {
+            throw new PeriodError(
+              `No he podido buscar «${topic}» en la llamada (${e instanceof Error ? e.message : String(e)}). Prueba otra vez o usa 'desde' y 'hasta'.`,
+            );
+          }
+          const [best, ...others] = found.moments;
+          if (!best)
+            throw new PeriodError(
+              `En la transcripción de esta llamada no encuentro que se hable de «${topic}». Pide la transcripción con 'escuchar_llamada' o usa 'desde' y 'hasta'.`,
+            );
+          fromS = best.fromS;
+          toS = best.toS;
+          tema = {
+            buscado: topic,
+            encontrado: best.summary,
+            ...(others.length
+              ? {
+                  otros_momentos: others.map((m) => ({
+                    desde: clock(m.fromS),
+                    hasta: clock(m.toS),
+                    que: m.summary,
+                  })),
+                }
+              : {}),
+            modelo: found.model,
+          };
+        }
         const clipped = fromS !== undefined || toS !== undefined;
         const clip = clipped ? { fromS: fromS ?? 0, toS } : undefined;
         const link = audioLink(c.id, clip);
@@ -1325,7 +1382,6 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
           a.incluir_audio === "true" ||
           a.incluir_audio === "sí" ||
           a.incluir_audio === "si";
-        const span = (toS ?? length ?? Number.POSITIVE_INFINITY) - (fromS ?? 0);
         const out: Record<string, unknown> = {
           llamada: {
             id: c.id,
@@ -1338,6 +1394,7 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
           trozo: clipped
             ? { desde: clock(fromS ?? 0), hasta: toS !== undefined ? clock(toS) : "final" }
             : "entera",
+          ...(tema ? { tema } : {}),
           oir: link.url,
           descargar: `${link.url}&dl=1`,
           caduca: new Date(link.expMs).toLocaleString("es-ES", { timeZone: TZ }),
@@ -1349,18 +1406,28 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
           | { type: "audio"; data: string; mimeType: string }
         )[] = [];
         if (want) {
-          if (span > MAX_INLINE_AUDIO_S || !ctx.recording) {
-            out.audio_en_la_respuesta = ctx.recording
-              ? `No: solo trozos de hasta ${MAX_INLINE_AUDIO_S} s. Pide un trozo con 'desde' y 'hasta' o usa el enlace.`
-              : "No disponible en este servidor; usa el enlace.";
+          if (!ctx.recording) {
+            out.audio_en_la_respuesta = "No disponible en este servidor; usa el enlace.";
           } else {
+            // Como mucho MAX_INLINE_AUDIO_S por respuesta: lo que pase va en la parte siguiente.
+            const start = fromS ?? 0;
+            const end = Math.min(toS ?? Number.POSITIVE_INFINITY, start + MAX_INLINE_AUDIO_S);
             const buf = await ctx.recording(c.record as string);
-            const part = cutMp3(buf, fromS ?? 0, toS ?? (fromS ?? 0) + MAX_INLINE_AUDIO_S);
+            const part = cutMp3(buf, start, end);
             if (!part) throw new PeriodError("Ese trozo queda fuera de la grabación");
+            const kb = Math.round(part.data.length / 1024);
+            const more = (toS ?? part.totalS) - part.endS > 1;
             if (part.data.length > MAX_INLINE_AUDIO_BYTES) {
-              out.audio_en_la_respuesta = "No: el trozo pesa demasiado. Usa el enlace.";
+              out.audio_en_la_respuesta = "No: el trozo pesa demasiado. Pide uno más corto o usa el enlace.";
             } else {
-              out.audio_en_la_respuesta = `Sí: ${clock(part.startS)}-${clock(part.endS)} (${Math.round(part.data.length / 1024)} KB)`;
+              out.audio_en_la_respuesta = more
+                ? `Sí, la primera parte: ${clock(part.startS)}-${clock(part.endS)} (${kb} KB). Dentro de una respuesta van como mucho ${MAX_INLINE_LABEL}: para seguir, pide desde "${clock(part.endS)}".`
+                : `Sí: ${clock(part.startS)}-${clock(part.endS)} (${kb} KB)`;
+              if (more)
+                out.siguiente_parte = {
+                  desde: clock(part.endS),
+                  ...(toS !== undefined ? { hasta: clock(toS) } : {}),
+                };
               content.push({
                 type: "audio",
                 data: Buffer.from(part.data).toString("base64"),

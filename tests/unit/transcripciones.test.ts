@@ -169,4 +169,25 @@ describe("la IA lee la transcripción en vez de escuchar", () => {
     });
     await expect(a.listen(id, "¿Le dio el precio?")).rejects.toThrow(/desactivada/);
   });
+
+  it("busca un tema: la IA señala líneas numeradas y los segundos salen de sus minutos", async () => {
+    const db = seeded();
+    const id = (db.prepare("SELECT cdr_id FROM calls WHERE call_id = 'A'").get() as { cdr_id: number })
+      .cdr_id;
+    const { client, calls } = fakeOpenRouter(() => ({
+      momentos: [
+        { primera: 2, ultima: 2, resumen: "Pregunta cuánto cuesta" },
+        { primera: 9, ultima: 12, resumen: "una línea que no existe" },
+      ],
+    }));
+    const r = await analyzer(db, client).findMoments(id, "el precio");
+    // Línea 2 = [0:05], 2 s antes; es la última, así que se dejan 20 s detrás.
+    expect(r.moments).toEqual([{ fromS: 3, toS: 25, summary: "Pregunta cuánto cuesta" }]);
+    const body = JSON.stringify(calls[0]);
+    expect(body).toContain("2. [0:05] Cliente: ¿Cuánto cuesta?");
+    expect(body).toContain("Tema: «el precio»");
+    expect(body).toContain('"name":"momentos"');
+    expect(body).not.toContain("input_audio");
+    await expect(analyzer(db, null).findMoments(id, "el precio")).rejects.toThrow(/desactivada/);
+  });
 });

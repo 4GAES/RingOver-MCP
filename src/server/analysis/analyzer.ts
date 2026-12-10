@@ -5,6 +5,14 @@ import type { DB } from "../db";
 import { errMsg, log } from "../log";
 import { agentRefs, UNASSIGNED } from "../queries/metrics";
 import { appointmentMs, callbackDueMs } from "./callback";
+import {
+  MOMENTS_SYSTEM,
+  type Moment,
+  momentPicksSchema,
+  momentsFromPicks,
+  numberedTranscript,
+  transcriptLines,
+} from "./moments";
 import { splitMp3 } from "./mp3";
 import { type ContentPart, type OpenRouterClient, parseModelJson } from "./openrouter";
 import { contextText, mergePrompt, partPrompt, repairPrompt, systemPrompt } from "./prompt";
@@ -64,6 +72,7 @@ export const ANALYSIS_VERSION = 6;
 const OUTDATED_SQL = `(a.schema_v < 4 OR a.schema_v = 5 OR (a.schema_v < ${ANALYSIS_VERSION} AND a.cita_ms IS NOT NULL))`;
 export const MODEL_SCHEMA = jsonSchemaOf(modelAnalysisSchema);
 const PARTIAL_SCHEMA = jsonSchemaOf(partialNotesSchema);
+const MOMENTS_SCHEMA = jsonSchemaOf(momentPicksSchema);
 
 class NoAudioError extends Error {}
 
@@ -478,6 +487,41 @@ export class CallAnalyzer {
       2000,
     );
     return { text: answer, transcript: false, model, costUsd: cost || null };
+  }
+
+  /**
+   * El momento de la llamada en que se habla de `topic` (para cortar ese trozo del audio).
+   * La IA señala líneas de la transcripción; los segundos salen de sus minutos (ver moments.ts).
+   */
+  async findMoments(
+    cdrId: number,
+    topic: string,
+  ): Promise<{ moments: Moment[]; model: string; costUsd: number | null }> {
+    if (!this.client) throw new Error("La IA está desactivada: falta la clave de OpenRouter");
+    // La transcripción guardada o, si no hay, la que hace la IA (y queda guardada).
+    const t = await this.listen(cdrId);
+    const lines = transcriptLines(t.text);
+    if (!lines.length) return { moments: [], model: t.model, costUsd: t.costUsd };
+    const length = (
+      this.db.prepare("SELECT incall_s FROM calls WHERE cdr_id = ?").get(cdrId) as
+        | { incall_s: number }
+        | undefined
+    )?.incall_s;
+    const r = await this.client.json({
+      system: MOMENTS_SYSTEM,
+      parts: [
+        {
+          type: "text",
+          text: `Tema: «${topic}»\n\nTranscripción numerada:\n${numberedTranscript(lines)}`,
+        },
+      ],
+      schemaName: "momentos",
+      schema: MOMENTS_SCHEMA,
+      maxTokens: 800,
+    });
+    const picks = momentPicksSchema.parse(parseModelJson(r.text)).momentos;
+    const cost = (t.costUsd ?? 0) + (r.costUsd ?? 0);
+    return { moments: momentsFromPicks(lines, picks, length), model: r.model, costUsd: cost || null };
   }
 
   /** La transcripción de Ringover de una llamada, si ya está. */

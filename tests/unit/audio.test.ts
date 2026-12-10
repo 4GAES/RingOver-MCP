@@ -8,6 +8,7 @@ import { Sessions } from "../../src/server/auth/sessions";
 import { ApiTokens } from "../../src/server/auth/tokens";
 import { Users } from "../../src/server/auth/users";
 import { McpLog } from "../../src/server/mcp/log";
+import type { McpContext } from "../../src/server/mcp/server";
 import { recomputeNewness, saveCalls } from "../../src/server/sync/calls";
 import { mp3 } from "./analysis-fixtures";
 import { call, memDb } from "./helpers";
@@ -19,7 +20,7 @@ const AUDIO = mp3(1000);
 const FRAME_S = 0.036;
 
 /** CDN de Ringover falso: sirve el MP3 con rangos, o un 404 si la grabación ya no está. */
-function fakeCdn(state: { gone?: boolean; hits: number }): typeof fetch {
+function fakeCdn(state: { gone?: boolean; hits: number }, AUDIO: Uint8Array): typeof fetch {
   return async (input, init) => {
     state.hits++;
     if (String(input) !== REC || state.gone) return new Response("", { status: 404 });
@@ -42,7 +43,7 @@ function fakeCdn(state: { gone?: boolean; hits: number }): typeof fetch {
   };
 }
 
-function setup(talk = 36) {
+function setup(talk = 36, opts: { findMoments?: McpContext["findMoments"]; audio?: Uint8Array } = {}) {
   const db = memDb();
   const c = call({ start: new Date(Date.now() - 3600_000).toISOString(), talk, record: REC });
   saveCalls(db, [c]);
@@ -73,7 +74,8 @@ function setup(talk = 36) {
     tokens,
     mcpLog: new McpLog(db, { perMin: 60, perDay: 2000 }),
     status: () => ({}),
-    recordings: new Recordings(fakeCdn(cdn)),
+    recordings: new Recordings(fakeCdn(cdn, opts.audio ?? AUDIO)),
+    findMoments: opts.findMoments,
     now: () => t,
   });
   const tool = async (args: Record<string, unknown>, token = TOKEN) => {
@@ -193,7 +195,7 @@ describe("audio de una llamada por MCP (enlace firmado, sin tokens nuevos)", () 
     expect(s.cdn.hits).toBe(1); // el trozo se queda unos minutos en memoria
   });
 
-  it("incluir_audio mete el trozo en la respuesta solo si dura 60 s o menos", async () => {
+  it("incluir_audio mete el audio en la respuesta: más de un minuto y la llamada entera si cabe", async () => {
     const s = setup(90);
     const short = await s.tool({ id: s.id, desde: 0, hasta: 5, incluir_audio: "true" });
     expect(short.content[1]).toMatchObject({ type: "audio", mimeType: "audio/mpeg" });
@@ -201,10 +203,82 @@ describe("audio de una llamada por MCP (enlace firmado, sin tokens nuevos)", () 
     expect(Math.abs(raw.length / 288 - 5 / FRAME_S)).toBeLessThanOrEqual(1);
     expect(short.out.audio_en_la_respuesta).toMatch(/^Sí: 0:00-0:05/);
 
-    const long = await s.tool({ id: s.id, incluir_audio: true });
-    expect(long.content).toHaveLength(1);
-    expect(long.out.audio_en_la_respuesta).toMatch(/^No: solo trozos de hasta 60 s/);
-    expect(long.out.oir).toBeTruthy();
+    // Antes el tope era 60 s; ahora va la grabación entera (36 s) sin partes.
+    const whole = await s.tool({ id: s.id, incluir_audio: true });
+    expect(whole.content[1]).toMatchObject({ type: "audio", mimeType: "audio/mpeg" });
+    expect(whole.out.audio_en_la_respuesta).toMatch(/^Sí: 0:00-0:36/);
+    expect(whole.out.siguiente_parte).toBeUndefined();
+  });
+
+  it("si pasa de 20 min, mete la primera parte y dice desde dónde pedir la siguiente", async () => {
+    const s = setup(21 * 60, { audio: mp3(Math.ceil((21 * 60) / FRAME_S)) });
+    const first = await s.tool({ id: s.id, incluir_audio: true });
+    expect(first.content[1]).toMatchObject({ type: "audio", mimeType: "audio/mpeg" });
+    expect(first.out.audio_en_la_respuesta).toMatch(/^Sí, la primera parte: 0:00-20:00 \(\d+ KB\)/);
+    expect(first.out.siguiente_parte).toEqual({ desde: "20:00" });
+    // Una respuesta de 20 min cabe en el tope de 16 MB de Claude Code.
+    expect(JSON.stringify(first).length).toBeLessThan(16_000_000);
+
+    const rest = await s.tool({ id: s.id, desde: first.out.siguiente_parte.desde, incluir_audio: true });
+    expect(rest.out.audio_en_la_respuesta).toMatch(/^Sí: 20:00-21:00/);
+    expect(rest.out.siguiente_parte).toBeUndefined();
+
+    // Con 'hasta', la parte siguiente lo conserva.
+    const range = await s.tool({ id: s.id, desde: "0:30", hasta: "20:45", incluir_audio: true });
+    expect(range.out.siguiente_parte).toEqual({ desde: "20:30", hasta: "20:45" });
+  });
+
+  it("con 'tema' busca el momento en la transcripción y corta ese trozo", async () => {
+    const asked: [number, string][] = [];
+    const s = setup(36, {
+      findMoments: async (id, topic) => {
+        asked.push([id, topic]);
+        return {
+          model: "google/gemini-3.5-flash-lite",
+          moments: [
+            { fromS: 10, toS: 20, summary: "Pregunta cuánto cuesta y el comercial le da el precio" },
+            { fromS: 28, toS: 33, summary: "Vuelve a salir el precio al despedirse" },
+          ],
+        };
+      },
+    });
+    const r = await s.tool({ id: s.id, tema: " la objeción del precio ", incluir_audio: true });
+    expect(r.isError).toBeFalsy();
+    expect(asked).toEqual([[s.id, "la objeción del precio"]]);
+    expect(r.out.trozo).toEqual({ desde: "0:10", hasta: "0:20" });
+    expect(r.out.tema).toEqual({
+      buscado: "la objeción del precio",
+      encontrado: "Pregunta cuánto cuesta y el comercial le da el precio",
+      otros_momentos: [{ desde: "0:28", hasta: "0:33", que: "Vuelve a salir el precio al despedirse" }],
+      modelo: "google/gemini-3.5-flash-lite",
+    });
+    expect(r.out.oir).toMatch(/[?&]d=10&h=20&/);
+    const raw = Buffer.from(r.content[1]?.data ?? "", "base64");
+    expect(Math.abs(raw.length / 288 - 10 / FRAME_S)).toBeLessThanOrEqual(1);
+    // El enlace suena y es solo ese trozo.
+    const res = await s.app.request(s.path(r.out.oir));
+    expect(res.status).toBe(200);
+    expect(Math.abs((await res.arrayBuffer()).byteLength / 288 - 10 / FRAME_S)).toBeLessThanOrEqual(1);
+  });
+
+  it("'tema' explica cuándo no puede: con desde/hasta, sin IA, si no se habla de eso o si la IA falla", async () => {
+    const none = setup();
+    expect((await none.tool({ tema: "precio", desde: 5 })).content[0]?.text).toMatch(
+      /'tema' o 'desde'\/'hasta'/,
+    );
+    expect((await none.tool({ id: none.id, tema: "precio" })).content[0]?.text).toMatch(/necesita la IA/);
+    const empty = setup(36, { findMoments: async () => ({ moments: [], model: "m" }) });
+    expect((await empty.tool({ id: empty.id, tema: "la beca" })).content[0]?.text).toMatch(
+      /no encuentro que se hable de «la beca»/,
+    );
+    const broken = setup(36, {
+      findMoments: async () => {
+        throw new Error("OpenRouter en pausa");
+      },
+    });
+    const r = await broken.tool({ id: broken.id, tema: "precio" });
+    expect(r.isError).toBe(true);
+    expect(r.content[0]?.text).toMatch(/No he podido buscar «precio».*OpenRouter en pausa/);
   });
 
   it("explica lo que no puede hacer: sin llamada, tiempos mal puestos o grabación borrada", async () => {

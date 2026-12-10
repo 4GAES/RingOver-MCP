@@ -128,6 +128,8 @@ const app = createApp({
   analysis: analyzer,
   // Sin clave de OpenRouter sigue sirviendo la transcripción de Ringover (sin pregunta).
   listen: (id, q) => analyzer.listen(id, q),
+  // Buscar un tema sí necesita la IA: sin clave, 'audio_llamada' pide 'desde' y 'hasta'.
+  findMoments: analyzer.enabled ? (id, topic) => analyzer.findMoments(id, topic) : undefined,
 });
 
 const server = serve({ fetch: app.fetch, port: config.PORT, hostname: config.HOST }, (info) =>

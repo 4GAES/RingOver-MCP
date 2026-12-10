@@ -537,6 +537,9 @@ export async function runAcceptance(opts: {
   await check("Validación", "audio_llamada sin llamada → pide el id o un teléfono", () =>
     mustFail("audio_llamada", {}, /id de la llamada o un teléfono/),
   );
+  await check("Validación", "audio_llamada con 'tema' y 'desde' a la vez → pide uno de los dos", () =>
+    mustFail("audio_llamada", { tema: "el precio", desde: 10 }, /'tema' o 'desde'\/'hasta'/),
+  );
   await check("Validación", "Un nombre que no existe en un grupo → error que lo nombra", () =>
     mustFail("resumen", { comerciales: [groupNames[0] ?? "x", "Nadie Inventado"] }, /Nadie Inventado/),
   );
