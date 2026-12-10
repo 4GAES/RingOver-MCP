@@ -21,6 +21,7 @@ const base = (d: React.ReactNode) =>
 
 export const IconChevronLeft = base(<path d="m15 18-6-6 6-6" />);
 export const IconChevronRight = base(<path d="m9 18 6-6-6-6" />);
+export const IconChevronDown = base(<path d="m6 9 6 6 6-6" />);
 export const IconArrowLeft = base(<path d="M19 12H5m6 6-6-6 6-6" />);
 export const IconRefresh = base(
   <>
@@ -65,6 +66,9 @@ export const IconCalendar = base(
 );
 export const IconLogout = base(<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" />);
 export const IconPlay = base(<path d="M7 4.5v15l12.5-7.5L7 4.5Z" />);
+export const IconPause = base(<path d="M8.5 5v14M15.5 5v14" strokeWidth={2.6} />);
+export const IconBack = base(<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4.5v4.3h4.3" />);
+export const IconForward = base(<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4.5v4.3h-4.3" />);
 export const IconPhoneOut = base(
   <>
     <path d="M15 3h6v6M21 3l-7 7" />
@@ -86,6 +90,12 @@ export const IconPhoneMissed = base(
 export const IconUp = base(<path d="M12 19V5m-6 6 6-6 6 6" />);
 export const IconDown = base(<path d="M12 5v14m6-6-6 6-6-6" />);
 export const IconSort = base(<path d="m7 15 5 5 5-5M7 9l5-5 5 5" />);
+export const IconTrophy = base(
+  <>
+    <path d="M8 21h8m-4-4v4M7 4h10v5a5 5 0 0 1-10 0V4Z" />
+    <path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" />
+  </>,
+);
 export const IconAlert = base(
   <>
     <path d="M12 3 2 20h20L12 3Z" />

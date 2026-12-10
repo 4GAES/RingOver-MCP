@@ -49,6 +49,10 @@ function subline(def: MetricDef, m: Metrics, status: DataStatus): string {
       return m.contestadas ? `${pct(m.menos5, m.contestadas)} de las contestadas` : "";
     case "nuevas_mas15":
       return m.nuevas ? `${pct(m.nuevas_mas15, m.nuevas)} de las llamadas nuevas` : "";
+    case "rellamadas_olvidadas":
+      return m.rellamadas_olvidadas
+        ? "Pidieron que les llamaran luego y nadie llamó"
+        : "Nadie se ha quedado sin su llamada";
   }
 }
 

@@ -184,6 +184,22 @@ export class ApiTokens {
     };
   }
 
+  /**
+   * ¿Sigue valiendo el acceso con este id? (Para los enlaces de audio: si se revoca el token,
+   * caduca o la persona pierde el acceso, sus enlaces dejan de valer al momento.)
+   */
+  active(id: string, now = Date.now()): { ok: true; email: string } | { ok: false; reason: string } {
+    if (id === CONFIG_TOKEN_ID)
+      return this.legacyToken ? { ok: true, email: "sistema" } : { ok: false, reason: "Token desconocido" };
+    const row = this.row(id);
+    if (!row) return { ok: false, reason: "Token desconocido" };
+    if (row.revoked_ms) return { ok: false, reason: "Token revocado" };
+    if (row.expires_ms && row.expires_ms < now) return { ok: false, reason: "Token caducado" };
+    if (row.owner_provider === "google" && !this.users.access(row.owner_email))
+      return { ok: false, reason: "La persona ya no tiene acceso" };
+    return { ok: true, email: row.owner_email };
+  }
+
   /** Dueño de un token (aunque esté revocado o caducado), para atribuir intentos fallidos. */
   ownerOf(id: string | undefined): string | null {
     if (!id) return null;

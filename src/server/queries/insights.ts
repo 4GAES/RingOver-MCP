@@ -11,6 +11,7 @@ import {
   weekday,
 } from "../../shared/time";
 import type { DB } from "../db";
+import { callbackStateSql } from "./callbacks";
 import { agentRefs, liveStates, metricsFor, UNASSIGNED, userWhere, type Who } from "./metrics";
 
 // Análisis que van más allá de las métricas: lo que un jefe de equipo miraría cada día.
@@ -55,6 +56,7 @@ function dayMetrics(db: DB, userId: number, day: string, untilSecond: number | n
     salientes: 0,
     entrantes: 0,
     perdidas: 0,
+    rellamadas_olvidadas: 0,
   };
 }
 
@@ -167,11 +169,100 @@ export function alerts(
       });
     }
   }
+  // 🚨 Pidieron que les llamaran en otro momento y nadie lo hizo (de las últimas 2 semanas).
+  const forgotten = forgottenCallbacks(
+    db,
+    { lookbackDays: 14, who: keep ? [...keep] : undefined, limit: 100 },
+    now,
+  );
+  const byAgent = new Map<string, ForgottenCallback[]>();
+  for (const f of forgotten.rellamadas) byAgent.set(f.comercial, [...(byAgent.get(f.comercial) ?? []), f]);
+  for (const [name, list] of byAgent) {
+    const oldest = list.reduce((a, b) => (b.retraso_h > a.retraso_h ? b : a));
+    out.push({
+      comercial: name,
+      nivel: "alta",
+      señal: "🚨 Rellamadas olvidadas",
+      detalle: `${
+        list.length === 1
+          ? "1 persona pidió que se le llamara en otro momento y nadie le ha vuelto a llamar"
+          : `${list.length} personas pidieron que se les llamara en otro momento y nadie les ha vuelto a llamar`
+      } (la que más espera: ${oldest.numero}, pidió «${oldest.pidio || "más tarde"}» el ${oldest.llamada}).`,
+    });
+  }
+
   const order: Record<AlertLevel, number> = { alta: 0, media: 1, positiva: 2 };
   out.sort((a, b) => order[a.nivel] - order[b.nivel]);
   return {
     referencia: `media de los 4 ${WEEKDAYS[weekday(day)]} anteriores${partial ? ` hasta las ${hhmm(now)}` : ""}`,
     alertas: out,
+  };
+}
+
+export interface ForgottenCallback {
+  numero: string;
+  contacto: string | null;
+  comercial: string;
+  /** Cuándo fue la llamada en la que lo pidió. */
+  llamada: string;
+  /** Cómo lo pidió («por la tarde», «mañana a las 17:00»). */
+  pidio: string;
+  vence: string;
+  /** Horas desde que venció. */
+  retraso_h: number;
+  id: number;
+}
+
+/**
+ * 🚨 Rellamadas olvidadas: pidieron que se les llamara en otro momento (según el análisis con IA),
+ * ya pasó (más 2 h de margen) y nadie les ha vuelto a llamar. Las que más tiempo llevan, primero.
+ */
+export function forgottenCallbacks(
+  db: DB,
+  opts: { lookbackDays?: number; who?: Who; limit?: number },
+  now = Date.now(),
+): { total: number; rellamadas: ForgottenCallback[] } {
+  const params: (number | string)[] = [now - (opts.lookbackDays ?? 30) * DAY_MS];
+  let who = "";
+  const u = userWhere(opts.who, "c.user_id");
+  if (u) {
+    who = `AND ${u.sql}`;
+    params.push(...u.params);
+  }
+  const sql = `FROM calls c JOIN call_analyses a ON a.cdr_id = c.cdr_id AND a.status = 'ok'
+     WHERE c.internal = 0 AND a.callback_due_ms IS NOT NULL AND c.start_ms >= ? ${who}
+       AND (${callbackStateSql("c", now, "a.callback_due_ms")}) = 'olvidada'`;
+  const total = Number((db.prepare(`SELECT COUNT(*) AS n ${sql}`).get(...params) as { n: number }).n);
+  const rows = db
+    .prepare(
+      `SELECT c.cdr_id, c.start_ms, c.user_id, c.contact_number, c.contact_name, a.callback_due_ms AS due,
+              json_extract(a.data, '$.rellamada.cuando') AS cuando
+       ${sql} ORDER BY a.callback_due_ms LIMIT ?`,
+    )
+    .all(...params, Math.min(opts.limit ?? 25, 100)) as {
+    cdr_id: number;
+    start_ms: number;
+    user_id: number | null;
+    contact_number: string | null;
+    contact_name: string | null;
+    due: number;
+    cuando: string | null;
+  }[];
+  const refs = agentRefs(db);
+  const fmt = (ms: number) =>
+    new Date(ms).toLocaleString("es-ES", { timeZone: TZ, dateStyle: "medium", timeStyle: "short" });
+  return {
+    total,
+    rellamadas: rows.map((r) => ({
+      numero: fmtPhone(r.contact_number).pretty,
+      contacto: r.contact_name,
+      comercial: refs.get(r.user_id ?? UNASSIGNED)?.name ?? "—",
+      llamada: fmt(r.start_ms),
+      pidio: r.cuando ?? "",
+      vence: fmt(r.due),
+      retraso_h: Math.floor((now - r.due) / 3_600_000),
+      id: r.cdr_id,
+    })),
   };
 }
 

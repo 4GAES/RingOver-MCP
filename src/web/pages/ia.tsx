@@ -15,6 +15,7 @@ import {
   useMcpUsage,
   useRevokeToken,
 } from "../lib/api";
+import { chatPrompt, claudeConnectorLink } from "../lib/connect";
 import { relativeTime, useNow } from "../lib/hooks";
 import { setParams, useLocation } from "../lib/router";
 
@@ -128,6 +129,45 @@ export function IaPage({ me }: { me: SessionUser }) {
 
 // ── Conectar ─────────────────────────────────────────────────────────────────
 
+/** La API de solo lectura para que el CRM se traiga el análisis de cada llamada. */
+function CrmApi({ url }: { url: string }) {
+  const base = url.replace(/\/mcp$/, "");
+  return (
+    <>
+      <div className="section-title">
+        <h2>API para el CRM</h2>
+        <span className="hint">
+          GET con un token personal (pestaña Tokens): mismos límites y registro que la IA
+        </span>
+      </div>
+      <div className="card crm-api">
+        <div className="crm-rows">
+          <div>
+            <b>El análisis de cada llamada de un día</b>
+            <Code>{`curl -H "Authorization: Bearer TU_TOKEN" "${base}/api/v1/analisis?fecha=2026-10-20"`}</Code>
+          </div>
+          <div>
+            <b>Solo lo nuevo desde la última vez</b> (manda el valor <code>siguiente</code> de la respuesta
+            anterior)
+            <Code>{`curl -H "Authorization: Bearer TU_TOKEN" "${base}/api/v1/analisis?actualizado_desde=2026-10-20T00:00:00Z"`}</Code>
+          </div>
+          <div>
+            <b>Todas las llamadas con un contacto</b> (por su teléfono)
+            <Code>{`curl -H "Authorization: Bearer TU_TOKEN" "${base}/api/v1/analisis/numero/34600111222"`}</Code>
+          </div>
+        </div>
+        <p className="muted small">
+          También: <code>/api/v1/analisis/{"{id}"}</code> (una llamada), <code>/api/v1/analisis/resumen</code>{" "}
+          (objeciones, temas y notas de un periodo) y <code>/api/v1/comerciales</code>. Filtros:{" "}
+          <code>desde</code>, <code>hasta</code>, <code>comerciales</code> (nombres, emails o ids),{" "}
+          <code>nota_min</code>, <code>nota_max</code>, <code>tema</code>, <code>objecion</code> y{" "}
+          <code>limite</code>.
+        </p>
+      </div>
+    </>
+  );
+}
+
 /** Ejemplos con nombres del equipo real (los tres primeros activos), para copiarlos tal cual. */
 function examples(names: string[]) {
   const [a = "Ana", b = "Luis", c = "Marta"] = names;
@@ -186,13 +226,31 @@ function Connect({ url }: { url: string }) {
   );
   return (
     <>
+      <section className="card connect-card connect-paste">
+        <span className="tag admin">Lo más fácil · sin tokens</span>
+        <h2>Pégalo en un chat de Claude</h2>
+        <p className="muted small">
+          Copia este mensaje y pégalo en cualquier chat de Claude: claude.ai, la app de escritorio o del
+          móvil, o Claude Code. En la app, Claude te da el enlace que abre el conector ya relleno; en Claude
+          Code, lo instala él. No lleva token, así que se puede pegar sin riesgo.
+        </p>
+        <Code>{chatPrompt(url)}</Code>
+      </section>
       <div className="connect-grid">
         <section className="card connect-card">
           <span className="tag admin">Recomendado · sin tokens</span>
           <h2>Claude (web, escritorio y móvil)</h2>
+          <a
+            className="btn primary"
+            href={claudeConnectorLink(url)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Añadir a Claude
+          </a>
           <ol>
             <li>
-              En Claude, abre <b>Ajustes → Conectores → Añadir conector personalizado</b>.
+              Pulsa <b>Añadir a Claude</b> o abre <b>Ajustes → Conectores → Añadir conector personalizado</b>.
             </li>
             <li>
               Nombre: <b>Ringover 4Geeks</b>. URL:
@@ -241,6 +299,8 @@ function Connect({ url }: { url: string }) {
           </ol>
         </section>
       </div>
+
+      <CrmApi url={url} />
 
       <div className="section-title">
         <h2>Prueba a preguntar</h2>
@@ -533,7 +593,12 @@ function CreateToken({ url, onClose }: { url: string; onClose: () => void }) {
               Cópialo ahora: por seguridad no se volverá a mostrar. Si lo pierdes, revócalo y crea otro.
             </div>
             <Code>{token}</Code>
-            <h3>Claude Code</h3>
+            <div className="notice" style={{ marginTop: 12, marginBottom: 0 }}>
+              <IconAlert />
+              Esto es para la terminal o la configuración del cliente. No lo pegues en un chat de Claude: para
+              eso usa el mensaje de la pestaña Conectar, que no lleva token.
+            </div>
+            <h3>Claude Code (terminal)</h3>
             <Code>{`claude mcp add --transport http --scope user ringover ${url} --header "Authorization: Bearer ${token}"`}</Code>
             <h3>Cursor y otros (JSON)</h3>
             <Code>{`{ "mcpServers": { "ringover": { "url": "${url}", "headers": { "Authorization": "Bearer ${token}" } } } }`}</Code>

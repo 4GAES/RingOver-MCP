@@ -77,7 +77,7 @@ describe("métricas", () => {
     return db;
   }
 
-  it("calcula las 9 métricas del día", () => {
+  it("calcula las 10 métricas del día", () => {
     const o = overview(seeded(), "2026-10-02", "2026-10-02", {}, NOW);
     expect(o.totals).toMatchObject({
       llamadas: 4,

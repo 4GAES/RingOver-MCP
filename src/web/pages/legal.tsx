@@ -240,6 +240,16 @@ function Privacidad() {
         que consulte llega a ese proveedor (Anthropic, OpenAI, Cursor…) con tu cuenta y según sus condiciones.
         Tú decides qué conectas y puedes revocar el acceso cuando quieras desde el panel.
       </p>
+      <p>
+        Si tu empresa activa el <b>análisis de llamadas con IA</b>, el panel toma la transcripción que ya hace
+        Ringover de cada llamada contestada (quién habla y en qué minuto) y la envía, como texto, a un modelo
+        de IA que devuelve un resumen: objeciones, discurso del comercial, una nota y los temas tratados. Si
+        una llamada no tiene transcripción y se pide expresamente, la IA puede escuchar su grabación, que no
+        se guarda en nuestros servidores (se descarga de Ringover, se analiza y se descarta). Solo se usan
+        proveedores que no conservan los datos ni los usan para entrenar. Las transcripciones se guardan 90
+        días y el análisis, junto a los datos de la llamada, con las mismas reglas y plazos que fije tu
+        empresa.
+      </p>
 
       <h2>4. A quién se los damos</h2>
       <p>
@@ -256,6 +266,10 @@ function Privacidad() {
         <li>
           <b>Google Ireland Limited</b> (Irlanda): correo electrónico de nuestro equipo e inicio de sesión con
           Google.
+        </li>
+        <li>
+          <b>OpenRouter, Inc.</b> (EE. UU.) y el proveedor del modelo de IA que enruta (por ejemplo, Google):
+          solo si la empresa activa el análisis de llamadas, sin conservación de datos ni uso para entrenar.
         </li>
       </ul>
 

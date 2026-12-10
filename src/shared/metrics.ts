@@ -21,6 +21,8 @@ export interface Metrics {
   salientes: number;
   entrantes: number;
   perdidas: number;
+  /** 🚨 Pidieron que se les llamara en otro momento, ya pasó y nadie les llamó. */
+  rellamadas_olvidadas: number;
 }
 
 export type MetricKey =
@@ -32,7 +34,8 @@ export type MetricKey =
   | "tiempo_conectado"
   | "mas15"
   | "menos5"
-  | "nuevas_mas15";
+  | "nuevas_mas15"
+  | "rellamadas_olvidadas";
 
 export type MetricKind = "count" | "duration";
 /** Si subir es bueno (true), malo (false) o depende (null → color neutro). */
@@ -132,6 +135,16 @@ export const METRICS: MetricDef[] = [
     upIsGood: true,
     definition: "Primeras conversaciones (llamadas nuevas contestadas) de 15 minutos o más.",
   },
+  {
+    key: "rellamadas_olvidadas",
+    label: "Rellamadas olvidadas 🚨",
+    short: "Olvidadas 🚨",
+    group: "calidad",
+    kind: "count",
+    upIsGood: false,
+    definition:
+      "Llamadas en las que la persona pidió que se le llamara en otro momento (o el comercial quedó en llamarle), ese momento pasó hace más de 2 horas y nadie le ha vuelto a llamar. Cuenta para quien hizo esa llamada, el día de esa llamada. Sale del análisis con IA: solo cuentan las llamadas ya analizadas.",
+  },
 ];
 
 export const METRIC_BY_KEY = Object.fromEntries(METRICS.map((m) => [m.key, m])) as Record<
@@ -161,6 +174,7 @@ export function emptyMetrics(conectado: number | null = null): Metrics {
     salientes: 0,
     entrantes: 0,
     perdidas: 0,
+    rellamadas_olvidadas: 0,
   };
 }
 

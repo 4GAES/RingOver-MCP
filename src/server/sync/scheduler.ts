@@ -1,9 +1,24 @@
 import { localHour } from "../../shared/time";
+import type { ActiveCampaign } from "../crm/activecampaign";
 import { type DB, setState } from "../db";
 import { errMsg, log } from "../log";
 import { type RingoverClient, RingoverError } from "../ringover/client";
 import { backfill, reconcile, syncIncremental, upsertAgent } from "./calls";
+import { type CampaignMap, type CenterQuery, syncCenterLeads } from "./center-leads";
+import { syncCrmLeads } from "./crm-leads";
+import { assignLeadSources, type SheetOptions, syncLeadSources } from "./lead-sources";
 import { recordPresence, SAMPLE_MS } from "./presence";
+import { syncTranscripts } from "./transcripts";
+
+/** De dónde sale el origen de cada lead: el CRM (preferido), 4Geeks Center o la hoja S2L. */
+export interface LeadOrigin {
+  /** ActiveCampaign y, opcional, los nombres de campañas del Center. */
+  crm?: { client: ActiveCampaign; campaigns?: () => Promise<CampaignMap> };
+  center?: CenterQuery;
+  sheet?: SheetOptions;
+  /** Cada cuánto se actualiza (por defecto, 1 h). */
+  everyMs?: number;
+}
 
 export type PresenceStatus = "ok" | "sin_permiso" | "error" | "pendiente";
 
@@ -33,6 +48,10 @@ export class Scheduler {
   constructor(
     private readonly db: DB,
     private readonly client: RingoverClient,
+    /** Origen de cada lead (opcional). */
+    private readonly leadOrigin?: LeadOrigin,
+    /** Transcripciones de Ringover: cuántos días atrás se traen la primera vez. */
+    private readonly transcriptsBackfillDays = 90,
   ) {}
 
   start() {
@@ -41,7 +60,9 @@ export class Scheduler {
     void this.calls();
     void this.presence();
     void this.history();
+    void this.transcripts();
     this.every(SAMPLE_MS, () => this.presence());
+    this.every(15 * 60_000, () => this.transcripts());
     // Cada 3 min en horario de oficina (7-22 h Madrid), cada 30 min fuera.
     this.every(60_000, () => {
       const h = localHour(Date.now());
@@ -50,6 +71,10 @@ export class Scheduler {
       if ((office && minute % 3 === 0) || minute % 30 === 0) return this.calls();
     });
     this.every(6 * 3600_000, () => this.users());
+    if (this.leadOrigin) {
+      void this.leadSources();
+      this.every(this.leadOrigin.everyMs ?? 3600_000, () => this.leadSources());
+    }
     // Repaso nocturno de los últimos días a las 3 h.
     this.every(10 * 60_000, () => {
       const now = Date.now();
@@ -89,6 +114,8 @@ export class Scheduler {
     return this.locked("calls", async () => {
       try {
         const n = await syncIncremental(this.db, this.client);
+        // Las llamadas nuevas heredan la fuente de su lead (el cruce completo va con cada actualización).
+        assignLeadSources(this.db, Date.now() - 3 * 86400_000);
         this.status.lastCallsSyncMs = Date.now();
         this.status.lastCallsError = null;
         if (n) log.info("llamadas sincronizadas", { n });
@@ -115,6 +142,26 @@ export class Scheduler {
         if (this.status.presence !== "sin_permiso") throw e;
       }
     });
+  }
+
+  /**
+   * Origen de cada lead. Si la fuente falla se quedan los últimos datos buenos: no se cambia a
+   * otra (el Center o la hoja van con retraso y taparían datos más recientes).
+   */
+  private leadSources() {
+    return this.locked("lead-sources", async () => {
+      const o = this.leadOrigin;
+      if (o?.crm) await syncCrmLeads(this.db, o.crm.client, { campaigns: o.crm.campaigns });
+      else if (o?.center) await syncCenterLeads(this.db, o.center);
+      else if (o?.sheet) await syncLeadSources(this.db, o.sheet);
+    });
+  }
+
+  /** Transcripciones que ya hace Ringover (las de pago con IA ya no hacen falta para transcribir). */
+  private transcripts() {
+    return this.locked("transcripts", () =>
+      syncTranscripts(this.db, this.client, { backfillDays: this.transcriptsBackfillDays }),
+    );
   }
 
   private users() {

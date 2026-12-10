@@ -147,8 +147,9 @@ ${SITE.description}
 ${METRICS.map((m) => `- **${m.label}**: ${m.definition}`).join("\n")}
 - **Jornada**: la línea de tiempo del día de cada comercial (tramos conectado, «no molestar» y cada llamada).
 - **Alertas**: señales del día comparando a cada comercial con su propia media.
-- **IA por MCP**: servidor MCP con 15 herramientas de solo lectura para Claude, ChatGPT y Cursor (OAuth o token personal). Responde por todo el equipo, por un comercial o por un grupo de comerciales elegido en la pregunta.
+- **IA por MCP**: servidor MCP con 19 herramientas de solo lectura para Claude, ChatGPT y Cursor (OAuth o token personal). Responde por todo el equipo, por un comercial o por un grupo de comerciales elegido en la pregunta.
 - **Selección de comerciales**: el panel y la IA se pueden limitar a varios comerciales a la vez.
+- **Análisis de cada llamada con IA**: la IA escucha cada grabación y devuelve un JSON con la duración, las objeciones del estudiante, el discurso del comercial, una nota de 0 a 10 con desglose y los temas normalizados; disponible en el panel, el MCP y una API para el CRM.
 
 ## Cómo funciona
 ${HOW_IT_WORKS.map((s, i) => `${i + 1}. **${s.title}**: ${s.text}`).join("\n")}

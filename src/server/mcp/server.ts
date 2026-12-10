@@ -1,7 +1,17 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import {
+  type AnalysisStatus,
+  APPOINTMENT_TYPES,
+  type AppointmentType,
+  type CallAnalysis,
+  OBJECTION_CATEGORIES,
+  PROGRAMS,
+  type Program,
+} from "../../shared/analysis";
 import { fmtDuration, fmtPhone } from "../../shared/format";
 import { CORTA_S, delta, LARGA_S, METRICS, type MetricKey, type Metrics } from "../../shared/metrics";
+import { SOURCES } from "../../shared/sources";
 import {
   addDays,
   addMonths,
@@ -12,11 +22,15 @@ import {
   TZ,
   weekday,
 } from "../../shared/time";
+import { cutMp3 } from "../analysis/mp3";
+import { clock, parseClock, RecordingGone } from "../audio/recordings";
 import type { DB } from "../db";
-import { alerts, bestHours, compareAgents, pendingFollowUps } from "../queries/insights";
+import { analysisList, analysisSummary } from "../queries/analysis";
+import { alerts, bestHours, compareAgents, forgottenCallbacks, pendingFollowUps } from "../queries/insights";
 import {
   agentDetail,
   agentRefs,
+  callById,
   dataStatus,
   findAgent,
   listCalls,
@@ -30,6 +44,7 @@ import {
   UNASSIGNED,
 } from "../queries/metrics";
 import { comparePeriod, PeriodError, resolvePeriod } from "../queries/period";
+import { sourceQuality } from "../queries/sources";
 
 const day = z
   .string()
@@ -147,7 +162,43 @@ export interface ToolCallEvent {
 export interface McpContext {
   /** Se llama tras cada herramienta (para el registro de actividad y consumo). */
   onToolCall?: (e: ToolCallEvent) => void;
+  /** Estado del análisis de llamadas con IA (para avisar si está desactivado o pendiente). */
+  analysisStatus?: () => AnalysisStatus;
+  /** URL pública del panel (para los enlaces «escuchar»). */
+  publicUrl?: string;
+  /** La IA escucha la grabación y responde (o transcribe). */
+  listen?: (
+    id: number,
+    question?: string,
+  ) => Promise<{ text: string; transcript: boolean; model: string; costUsd: number | null }>;
+  /**
+   * Enlace firmado al MP3 de una llamada (entera o un trozo), ligado al acceso de quien lo pide:
+   * caduca y deja de valer si se revoca ese acceso. Sin él, 'audio_llamada' no está disponible.
+   */
+  audioLink?: (id: number, clip?: { fromS?: number; toS?: number }) => { url: string; expMs: number };
+  /** Descarga la grabación (para meter el audio dentro de la respuesta). */
+  recording?: (url: string) => Promise<Uint8Array>;
+  /** La IA busca en la transcripción el momento en que se habla de un tema (sin clave, no está). */
+  findMoments?: (
+    id: number,
+    topic: string,
+  ) => Promise<{ moments: { fromS: number; toS: number; summary: string }[]; model: string }>;
+  /**
+   * La app que pregunta tiene una lista de herramientas vieja: antes del resultado se le manda
+   * `notifications/tools/list_changed` para que la vuelva a pedir sola (sin reconectar).
+   */
+  notifyToolsChanged?: boolean;
 }
+
+/**
+ * Audio que cabe dentro de una respuesta del MCP; si piden más, va la primera parte y se dice
+ * desde dónde pedir la siguiente. Claude Code no lee respuestas de más de 16 MB y el audio va en
+ * base64 (+33 %): probado el 10-dic, 20 min (9,2 MB) entran y 29 min (14 MB) no.
+ */
+export const MAX_INLINE_AUDIO_S = 20 * 60;
+/** Ringover graba a 64 kbit/s (20 min ≈ 9,4 MB); 11 MB en base64 son ~15 MB, bajo el tope de 16. */
+const MAX_INLINE_AUDIO_BYTES = 11 * 1024 * 1024;
+const MAX_INLINE_LABEL = `${MAX_INLINE_AUDIO_S / 60} min`;
 
 export interface CatalogEntry {
   name: string;
@@ -157,6 +208,24 @@ export interface CatalogEntry {
   params: string[];
 }
 
+// Cita agendada y programa consultado (análisis con IA, desde la versión 4).
+const programKeys = Object.keys(PROGRAMS) as [Program, ...Program[]];
+const programNames = (ps: readonly Program[] | undefined) => (ps ?? []).map((p) => PROGRAMS[p]);
+/** «jueves, 11 dic, 18:00» (sin hora si no se dijo). */
+const whenText = (ms: number, withTime: boolean) =>
+  new Date(ms).toLocaleString("es-ES", {
+    timeZone: TZ,
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
+  });
+const citaOut = (tipo: AppointmentType, ms: number, withTime: boolean, detalle: string) => ({
+  tipo: APPOINTMENT_TYPES[tipo],
+  cuando: whenText(ms, withTime),
+  detalle: detalle || null,
+});
+
 const BASE_INSTRUCTIONS = `Datos de llamadas de Ringover del equipo comercial de 4Geeks Academy España (solo lectura).
 - Fechas en hora de Madrid (${TZ}); "hoy" es el día en curso y se compara hasta la misma hora.
 - Una llamada "nueva" va a un número con el que el equipo aún no había hablado; "antigua" es un seguimiento.
@@ -164,6 +233,11 @@ const BASE_INSTRUCTIONS = `Datos de llamadas de Ringover del equipo comercial de
 - Para una visión rápida usa 'resumen'; para "qué está pasando" usa 'alertas'; para accionables usa 'seguimientos_pendientes'; para un informe listo para compartir usa 'informe'.
 - Para fechas relativas ("esta semana", "el mes pasado"…) usa el parámetro 'periodo' en vez de calcular fechas.
 - Para un grupo de comerciales ("Ana, Luis y Marta", "el equipo de Ana") pasa 'comerciales' con sus nombres: todas las cifras pasan a ser solo de ese grupo. Para uno solo, 'comercial'.
+- 🚨 Rellamada olvidada: la persona pidió que se le llamara en otro momento (o el comercial quedó en llamarle), ya pasó y nadie le ha llamado. Salen en 'alertas', 'seguimientos_pendientes', 'llamadas' (resultado=olvidadas) y en la métrica rellamadas_olvidadas.
+- Para saber qué se dijo en las llamadas (objeciones, discurso del comercial, nota y temas) usa 'analisis_llamadas' (cada llamada) y 'objeciones_y_temas' (lo agregado).
+- 🔊 Para oír o descargar la grabación de una llamada (entera, un trozo con 'desde'/'hasta' o el momento en que se habla de algo con 'tema', p. ej. «la objeción del precio») usa 'audio_llamada': da un enlace al MP3 que vale 2 horas y se abre sin iniciar sesión. Tú no oyes el audio; dale el enlace a la persona. Si puedes ejecutar comandos, puedes descargarlo con ese enlace.
+- 📅 Cita agendada: el comercial llegó a presentar el programa y quedaron en una próxima conversación con día (otra llamada, videollamada, visita…). «Ahora no puedo, llámame mañana a las 12» no es cita: es una rellamada. Filtra con 'llamadas' (resultado=citas) o 'analisis_llamadas' (cita=true); las cuentas por comercial y por programa están en 'objeciones_y_temas'.
+- Programa: «programa consultado» es por el que pregunta la persona en la llamada (lo saca la IA); «curso» del CRM es el del formulario por el que entró. Pueden no coincidir.
 - Si dudas de una definición, usa 'definiciones' o el recurso ringover://definiciones.`;
 
 function instructions(now = Date.now()) {
@@ -196,7 +270,10 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
   const originalRegister = server.registerTool.bind(server) as unknown as (
     name: string,
     config: { title?: string; description?: string; inputSchema?: Record<string, unknown> },
-    cb: (args: unknown, extra: unknown) => Promise<{ content: { text?: string }[]; isError?: boolean }>,
+    cb: (
+      args: unknown,
+      extra: unknown,
+    ) => Promise<{ content: { text?: string; data?: string }[]; isError?: boolean }>,
   ) => unknown;
   (server as unknown as { registerTool: typeof originalRegister }).registerTool = (name, config, cb) => {
     tools.push({
@@ -207,6 +284,13 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
     });
     return originalRegister(name, config, async (args, reqExtra) => {
       const t0 = performance.now();
+      if (ctx.notifyToolsChanged) {
+        // Sin parámetros, el SDK pasa los datos de la petición como primer argumento.
+        const extra = config.inputSchema ? reqExtra : args;
+        const send = (extra as { sendNotification?: (n: { method: string }) => Promise<void> } | undefined)
+          ?.sendNotification;
+        await send?.({ method: "notifications/tools/list_changed" }).catch(() => undefined);
+      }
       try {
         const res = await cb(args, reqExtra);
         const text = res.content.map((p) => p.text ?? "").join("");
@@ -216,7 +300,8 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
           ms: performance.now() - t0,
           ok: !res.isError,
           error: res.isError ? text.slice(0, 300) : undefined,
-          bytes: Buffer.byteLength(text),
+          // El audio que va dentro de la respuesta también cuenta (en base64).
+          bytes: Buffer.byteLength(text) + res.content.reduce((n, p) => n + (p.data?.length ?? 0), 0),
         });
         return res;
       } catch (e) {
@@ -234,6 +319,10 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
   };
 
   const today = () => localDay(Date.now());
+  const base = (ctx.publicUrl ?? "").replace(/\/$/, "");
+  /** Enlace que abre la llamada en el reproductor del panel. */
+  const listenUrl = (id: number, startMs: number) =>
+    `${base}/llamadas?desde=${localDay(startMs)}&escuchar=${id}`;
   const resolveAgent = (q?: string) => {
     if (!q) return { id: undefined as number | undefined, name: "Todo el equipo" };
     const a = findAgent(db, q);
@@ -476,7 +565,7 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
     {
       title: "Listado de llamadas",
       description:
-        "Lista llamadas individuales con filtros (tipo, resultado, duración, teléfono, un comercial o un grupo). Devuelve como mucho 200 (las más recientes primero).",
+        "Lista llamadas individuales con filtros (tipo, resultado —también las que acabaron con cita agendada—, programa por el que preguntó, duración, teléfono, fuente del lead —Google Ads, Meta, TikTok…— , su campaña y el origen tal cual en el CRM, un comercial o un grupo), ordenadas por fecha o por fuente. Devuelve como mucho 200.",
       inputSchema: {
         periodo,
         desde: day.optional(),
@@ -484,9 +573,43 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
         comercial: comercialArg,
         comerciales: comercialesArg,
         tipo: z.enum(["nuevas", "antiguas"]).optional(),
-        resultado: z.enum(["contestadas", "no_contestadas"]).optional(),
+        resultado: z
+          .enum(["contestadas", "no_contestadas", "vendidas", "olvidadas", "rellamadas", "citas"])
+          .optional()
+          .describe(
+            "«vendidas»: llamadas a quien acabó comprando (deal ganado en el CRM), hasta el día de la venta. «rellamadas»: la persona pidió que se le llamara en otro momento (o el comercial quedó en llamarle). «olvidadas» (🚨): de esas, las que vencieron hace más de 2 h sin que nadie le volviera a llamar. «citas» (📅): acabaron con cita agendada, una próxima conversación con día después de presentar el programa (no «ahora no puedo, llámame mañana»)",
+          ),
+        programa: z
+          .enum(programKeys)
+          .optional()
+          .describe(
+            `Solo llamadas en las que preguntó por este programa (según la IA): ${programKeys.map((k) => `${k} = ${PROGRAMS[k]}`).join(", ")}`,
+          ),
         duracion: z.enum(["mas15", "menos5", "entre5y15"]).optional(),
         numero: z.string().optional().describe("Teléfono del contacto (cualquier formato)"),
+        fuente: z
+          .enum([...(Object.keys(SOURCES) as [keyof typeof SOURCES]), "ninguna"])
+          .optional()
+          .describe(
+            `De dónde vino el lead (canal de 4Geeks Center; seo_probable = «Probable SEO / GEO», lo que el Center cuenta como SEO sin ninguna pista): ${Object.keys(SOURCES).join(", ")}; "ninguna" = número sin deal en el CRM`,
+          ),
+        campana: z
+          .string()
+          .min(2)
+          .max(200)
+          .optional()
+          .describe(
+            "Campaña del lead: su nombre o un trozo (p. ej. «Branded» o «PMax»), o el origen si no es de pago",
+          ),
+        origen_crm: z
+          .string()
+          .min(2)
+          .max(200)
+          .optional()
+          .describe(
+            "El origen tal cual en el CRM, «utm_source / utm_medium» (p. ej. «google / cpc», «ig / bio») o un trozo",
+          ),
+        orden: z.enum(["fecha", "fecha_asc", "fuente"]).default("fecha"),
         limite: z.number().int().min(1).max(200).default(50),
       },
       annotations: { readOnlyHint: true },
@@ -501,8 +624,13 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
           agents: who.ids,
           tipo: a.tipo,
           resultado: a.resultado,
+          programa: a.programa,
           duracion: a.duracion,
           numero: a.numero,
+          fuente: a.fuente,
+          campanaContiene: a.campana,
+          origenContiene: a.origen_crm,
+          orden: a.orden,
           limit: a.limite,
         });
         return {
@@ -514,12 +642,34 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
             sentido: c.direction === "out" ? "saliente" : "entrante",
             contacto: fmtPhone(c.number).pretty,
             nombre_contacto: c.contactName,
+            fuente: c.source ? c.source.label : null,
+            campana: c.source?.campaign ?? null,
+            origen_crm: c.source?.crm ?? null,
+            venta: c.sale
+              ? {
+                  fecha: new Date(c.sale.wonMs).toLocaleDateString("es-ES", { timeZone: TZ }),
+                  importe_eur: c.sale.price,
+                }
+              : null,
+            rellamada: c.callback
+              ? {
+                  estado: c.callback.state,
+                  alerta: c.callback.state === "olvidada" ? "🚨 nadie le ha vuelto a llamar" : null,
+                  pidio: c.callback.when,
+                  vence: new Date(c.callback.dueMs).toLocaleString("es-ES", { timeZone: TZ }),
+                }
+              : null,
+            cita: c.appointment
+              ? citaOut(c.appointment.type, c.appointment.ms, c.appointment.hasTime, c.appointment.detail)
+              : null,
+            programas_consultados: c.programs?.length ? programNames(c.programs) : null,
             contestada: c.answered,
             estado: c.state,
             conversacion: fmtDuration(c.talk),
             conversacion_s: c.talk,
             nueva: c.isNew,
-            grabacion: c.record,
+            id: c.id,
+            escuchar: c.record ? listenUrl(c.id, c.startMs) : null,
           })),
         };
       }),
@@ -538,18 +688,38 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
         const h = numberHistory(db, numero);
         if (!h || h.calls.length === 0)
           return { numero, llamadas: 0, mensaje: "No hay llamadas con ese número" };
+        const lead = h.lead;
         return {
           numero: fmtPhone(h.number).pretty,
+          lead: lead
+            ? {
+                fuente: lead.source?.label ?? null,
+                campana: lead.source?.campaign ?? null,
+                origen_crm: lead.source?.crm ?? null,
+                curso: lead.course,
+                estado: lead.status,
+                etapa: lead.stage,
+                oferta: lead.offer || (lead.offerMs ? "sí" : null),
+                motivo_perdida: lead.lostReason,
+                precio: lead.price,
+                alta_en_crm: lead.createdMs
+                  ? new Date(lead.createdMs).toLocaleString("es-ES", { timeZone: TZ })
+                  : null,
+                deals: lead.deals,
+              }
+            : "no está en el CRM",
           primera_conversacion: h.firstTalkMs
             ? new Date(h.firstTalkMs).toLocaleString("es-ES", { timeZone: TZ })
             : null,
           total_llamadas: h.calls.length,
           llamadas: h.calls.map((c) => ({
+            id: c.id,
             hora: new Date(c.startMs).toLocaleString("es-ES", { timeZone: TZ }),
             comercial: c.agent?.name ?? null,
             contestada: c.answered,
             conversacion: fmtDuration(c.talk),
             nueva: c.isNew,
+            escuchar: c.record && c.answered ? listenUrl(c.id, c.startMs) : null,
           })),
         };
       }),
@@ -671,6 +841,9 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
             "Una llamada contestada exige conversación real (más de 0 s hablados).",
             "Las llamadas sin número externo (internas) no cuentan.",
             "Los números se casan por sus últimos 9 dígitos.",
+            "Cita agendada (📅): según la IA, comercial y estudiante quedaron en una próxima conversación con un día concreto (otra llamada para resolver dudas o ver la propuesta, videollamada, entrevista, visita…) y en la llamada el comercial llegó a presentar el programa. «Ahora no puedo, llámame mañana a las 12» (no hubo presentación), «llámame luego» o «esta tarde» sin hora no cuentan: eso es una rellamada.",
+            "Programa consultado: por el que pregunta la persona en la llamada, según la IA (ia, fs, ds, cs u otro). El «curso» del CRM es el del formulario por el que entró.",
+            "Cita y programa existen desde el 9-dic-2026 (versión 4 del análisis); 'con_dato' dice cuántas llamadas del periodo los tienen.",
           ],
           datos: {
             llamadas_actualizadas: s.callsSyncedMs ? new Date(s.callsSyncedMs).toISOString() : null,
@@ -714,7 +887,7 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
     {
       title: "Seguimientos pendientes",
       description:
-        "Leads con una primera conversación buena a los que nadie ha vuelto a llamar desde hace días, del equipo, de un comercial o de un grupo. Ordenados por la duración de esa conversación (los más calientes primero). Muy útil para priorizar el trabajo de hoy.",
+        "Lo que hay que llamar hoy, del equipo, de un comercial o de un grupo: primero las 🚨 rellamadas olvidadas (la persona pidió que se le llamara en otro momento, ya pasó y nadie le ha llamado; las más retrasadas primero) y después los leads con una primera conversación buena a los que nadie ha vuelto a llamar desde hace días (los más calientes primero).",
       inputSchema: {
         minutos_minimos: z
           .number()
@@ -740,8 +913,19 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
           who: who.ids,
           limit: a.limite,
         });
+        const olvidadas = forgottenCallbacks(db, {
+          lookbackDays: a.ultimos_dias,
+          who: who.ids,
+          limit: a.limite,
+        });
         return {
           comercial: who.name,
+          rellamadas_olvidadas: {
+            criterio:
+              "🚨 Pidió que se le llamara en otro momento (según el análisis con IA), ya pasó hace más de 2 h y nadie le ha vuelto a llamar",
+            total: olvidadas.total,
+            rellamadas: olvidadas.rellamadas,
+          },
           criterio: `Primera conversación de ${a.minutos_minimos}+ min en los últimos ${a.ultimos_dias} días y sin ninguna llamada después durante ${a.dias_sin_llamar}+ días`,
           total: r.total,
           mostrados: r.seguimientos.length,
@@ -804,6 +988,461 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
             .filter((id) => id !== UNASSIGNED);
         return compareAgents(db, ids, from, to);
       }),
+  );
+
+  // ── Análisis de cada llamada con IA ────────────────────────────────────────
+  const analysisState = (): AnalysisStatus =>
+    ctx.analysisStatus?.() ?? {
+      enabled: false,
+      model: null,
+      minSeconds: 60,
+      source: "transcripcion",
+      pending: 0,
+      errors: 0,
+      analyzedToday: 0,
+      costTodayUsd: 0,
+      lastError: null,
+    };
+  const stateText = (st: AnalysisStatus) =>
+    st.enabled
+      ? st.source === "transcripcion"
+        ? `activo (${st.model}); se analizan todas las contestadas en cuanto Ringover tiene su transcripción (la IA lee el texto)`
+        : `activo (${st.model}); se analizan las contestadas de ${st.minSeconds} s o más, unos minutos después de terminar`
+      : "desactivado: falta la clave de OpenRouter en el servidor";
+  const brief = (a: CallAnalysis) => ({
+    id: a.llamada.id,
+    fecha: a.llamada.fecha,
+    comercial: a.llamada.comercial,
+    fuente: a.llamada.fuente?.nombre ?? null,
+    duracion: a.duracion.conversacion,
+    nota: a.calificacion?.nota ?? null,
+    interes_estudiante: a.interes_estudiante,
+    resumen: a.resumen,
+    objeciones: a.objeciones.map((o) => `${o.categoria}${o.resuelta ? " (resuelta)" : ""}: ${o.detalle}`),
+    siguiente_paso: a.discurso_vendedor.siguiente_paso,
+    programas_consultados: a.version >= 4 ? programNames(a.programas) : "sin dato (análisis anterior)",
+    cita: a.cita?.momento
+      ? citaOut(a.cita.tipo, Date.parse(a.cita.momento), !!a.cita.hora, a.cita.detalle)
+      : a.version >= 4
+        ? null
+        : "sin dato (análisis anterior)",
+    rellamada: a.rellamada
+      ? {
+          pidio: a.rellamada.cuando,
+          vence: a.rellamada.vence,
+          estado: a.rellamada.estado,
+          alerta: a.rellamada.estado === "olvidada" ? "🚨 nadie le ha vuelto a llamar" : null,
+        }
+      : null,
+    temas: a.temas,
+    escuchar: a.llamada.grabacion ? listenUrl(a.llamada.id, Date.parse(a.llamada.fecha)) : null,
+  });
+  const objectionKeys = Object.keys(OBJECTION_CATEGORIES) as [
+    keyof typeof OBJECTION_CATEGORIES,
+    ...(keyof typeof OBJECTION_CATEGORIES)[],
+  ];
+
+  server.registerTool(
+    "analisis_llamadas",
+    {
+      title: "Análisis de cada llamada (IA)",
+      description:
+        "El JSON de cada llamada que la IA ha escuchado: duración, objeciones del estudiante (categoría, frase literal y si se resolvió), discurso del comercial (argumentos, fases, siguiente paso, puntos fuertes y a mejorar), nota de 0 a 10 con desglose por fase, temas normalizados, programas por los que pregunta y si quedaron en una cita (próxima conversación con día). Del equipo, de un comercial o de un grupo, con filtros por nota, tema, objeción, cita o programa. Sin fechas, hoy.",
+      inputSchema: {
+        periodo,
+        desde: day.optional(),
+        hasta: day.optional(),
+        comercial: comercialArg,
+        comerciales: comercialesArg,
+        nota_min: z.number().min(0).max(10).optional(),
+        nota_max: z.number().min(0).max(10).optional(),
+        tema: z.string().optional().describe("Solo llamadas en las que se habló de este tema"),
+        objecion: z
+          .enum(objectionKeys)
+          .optional()
+          .describe(`Solo llamadas con esta objeción: ${objectionKeys.join(", ")}`),
+        // Algunos clientes (o una lista de herramientas guardada de antes) lo mandan como texto.
+        cita: z
+          .union([z.boolean(), z.enum(["true", "false", "sí", "si", "no"])])
+          .optional()
+          .describe("true = solo las que acabaron con cita agendada"),
+        programa: z
+          .enum(programKeys)
+          .optional()
+          .describe(`Solo las que preguntan por este programa: ${programKeys.join(", ")}`),
+        detalle: z
+          .enum(["resumido", "completo"])
+          .default("resumido")
+          .describe("'completo' devuelve el JSON entero de cada llamada (ocupa más contexto)"),
+        limite: z.number().int().min(1).max(100).default(20),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (a) =>
+      guard(() => {
+        const [from, to] = pickRange(a, [today(), today()]);
+        const who = resolveWho(a.comercial, a.comerciales);
+        const st = analysisState();
+        const l = analysisList(
+          db,
+          {
+            from,
+            to,
+            who: who.ids,
+            notaMin: a.nota_min,
+            notaMax: a.nota_max,
+            tema: a.tema,
+            objecion: a.objecion,
+            cita: a.cita === true || a.cita === "true" || a.cita === "sí" || a.cita === "si" || undefined,
+            programa: a.programa,
+            limit: a.limite,
+          },
+          st,
+        );
+        return {
+          periodo: l.periodo,
+          ambito: who.name,
+          estado: stateText(st),
+          llamadas_analizables: l.elegibles,
+          analizadas: l.analizadas,
+          pendientes: l.pendientes,
+          mostradas: l.llamadas.length,
+          llamadas: a.detalle === "completo" ? l.llamadas : l.llamadas.map(brief),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "objeciones_y_temas",
+    {
+      title: "Objeciones, temas y notas (IA)",
+      description:
+        "Lo agregado de las llamadas analizadas por la IA en un periodo: objeciones más frecuentes (con ejemplos reales y cuántas se resolvieron), temas más hablados, nota media global y por fase, nota media y citas agendadas por comercial, citas agendadas por tipo, programas por los que preguntan (y cuántas citas salen de cada uno) e interés de los estudiantes. Del equipo, de un comercial o de un grupo. Por defecto, los últimos 7 días.",
+      inputSchema: {
+        periodo,
+        desde: day.optional(),
+        hasta: day.optional(),
+        comercial: comercialArg,
+        comerciales: comercialesArg,
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (a) =>
+      guard(() => {
+        const [from, to] = pickRange(a, periodRange("ultimos_7_dias"));
+        const who = resolveWho(a.comercial, a.comerciales);
+        return {
+          ambito: who.name,
+          estado: stateText(analysisState()),
+          ...analysisSummary(db, { from, to, who: who.ids }),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "calidad_por_fuente",
+    {
+      title: "Calidad de los leads por fuente",
+      description:
+        "Compara la calidad de los leads según de dónde vinieron (Google Ads, Meta, TikTok, SEO…): de los que entraron en el periodo, cuántos se llamaron y se contactaron, conversaciones de 5 min o más, minutos hasta la primera llamada, ofertas, ventas, facturación, datos falsos, «no contesta», motivos de pérdida y lo que dijo la IA (nota e interés). Cada fuente trae debajo su desglose por campaña (o por origen, si no es de pago): las 10 con más leads, o todas si se pide una sola 'fuente'. Por defecto, los últimos 30 días.",
+      inputSchema: {
+        periodo,
+        desde: day.optional(),
+        hasta: day.optional(),
+        comerciales: comercialesArg,
+        fuente: z
+          .enum(Object.keys(SOURCES) as [keyof typeof SOURCES])
+          .optional()
+          .describe(
+            "Solo esta fuente, con todas sus campañas (p. ej. meta_ads para ver qué campaña de Meta funciona)",
+          ),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (a) =>
+      guard(() => {
+        const [from, to] = pickRange(a, periodRange("ultimos_30_dias"));
+        const who = resolveWho(undefined, a.comerciales);
+        const q = sourceQuality(db, { from, to, who: who.ids });
+        const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : null);
+        const metrics = (r: Omit<(typeof q.fuentes)[number], "campanas">) => ({
+          leads: r.leads,
+          contactados: pct(r.contactados, r.leads),
+          conversacion_5min: pct(r.conversacion5, r.leads),
+          primera_llamada_min: r.primera_llamada_min,
+          con_oferta: pct(r.con_oferta, r.leads),
+          ventas: r.ganados,
+          conversion: r.leads ? `${Math.round((r.ganados / r.leads) * 1000) / 10}%` : null,
+          facturacion_eur: r.facturacion,
+          datos_falsos: pct(r.datos_falsos, r.leads),
+          no_contesta: pct(r.no_contesta, r.leads),
+          motivos_perdida: r.motivos_perdida,
+          nota_ia: r.nota_ia,
+          interes_alto: pct(r.interes_alto, r.leads),
+          objecion_principal: r.objecion_principal,
+        });
+        const maxCampaigns = a.fuente ? Number.POSITIVE_INFINITY : 10;
+        const row = (r: (typeof q.fuentes)[number]) => ({
+          fuente: r.nombre,
+          ...metrics(r),
+          ...(r.campanas
+            ? {
+                campanas: r.campanas.slice(0, maxCampaigns).map((c) => ({
+                  campana: c.nombre,
+                  id: c.campana_id,
+                  ...metrics(c),
+                  motivos_perdida: c.motivos_perdida.slice(0, 1),
+                })),
+                ...(r.campanas.length > maxCampaigns
+                  ? { campanas_no_mostradas: r.campanas.length - maxCampaigns }
+                  : {}),
+              }
+            : {}),
+        });
+        return {
+          periodo: q.periodo,
+          ambito: who.name,
+          nota: "Cohorte: leads que entraron en el CRM en el periodo. La importación en bloque va aparte y no cuenta en el total.",
+          crm_actualizado_hasta: q.crm_hasta_ms ? new Date(q.crm_hasta_ms).toISOString().slice(0, 10) : null,
+          origen_datos:
+            q.crm_origen === "crm"
+              ? "ActiveCampaign (el CRM)"
+              : q.crm_origen === "center"
+                ? "4Geeks Center"
+                : q.crm_origen === "hoja"
+                  ? "hoja S2L del CRM"
+                  : null,
+          total: row(q.total),
+          por_fuente: q.fuentes.filter((r) => !a.fuente || r.fuente === a.fuente).map(row),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "escuchar_llamada",
+    {
+      title: "Escuchar una llamada (IA)",
+      description:
+        "Responde a una pregunta sobre lo que se dijo en una llamada (por ejemplo «¿qué objeción puso?» o «¿le dio el precio?») o, sin pregunta, devuelve su transcripción con quién habla (Comercial / Cliente) y en qué minuto. Usa la transcripción que ya hace Ringover; si una llamada no la tiene, la IA escucha la grabación. Devuelve también el enlace para escucharla en el panel. La llamada se indica por su id (de 'llamadas', 'historial_numero' o 'analisis_llamadas') o por teléfono (la última contestada con ese número).",
+      inputSchema: {
+        id: z.number().int().positive().optional().describe("Id de la llamada"),
+        numero: z.string().optional().describe("Teléfono: se usa su última llamada contestada con grabación"),
+        pregunta: z
+          .string()
+          .max(500)
+          .optional()
+          .describe("Qué quieres saber; sin pregunta, la transcripción"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (a) =>
+      guard(async () => {
+        let id = a.id;
+        if (!id && a.numero) {
+          const h = numberHistory(db, a.numero);
+          id = h?.calls.find((c) => c.answered && c.record)?.id;
+          if (!id) throw new PeriodError("Ese teléfono no tiene llamadas contestadas con grabación");
+        }
+        if (!id) throw new PeriodError("Indica el id de la llamada o un teléfono");
+        const c = callById(db, id);
+        if (!c) throw new PeriodError("No encuentro esa llamada");
+        if (!c.record) throw new PeriodError("Esa llamada no tiene grabación");
+        const llamada = {
+          id: c.id,
+          hora: new Date(c.startMs).toLocaleString("es-ES", { timeZone: TZ }),
+          comercial: c.agent?.name ?? null,
+          contacto: fmtPhone(c.number).pretty,
+          conversacion: fmtDuration(c.talk),
+          fuente: c.source?.label ?? null,
+          escuchar: listenUrl(c.id, c.startMs),
+          audio: ctx.audioLink?.(c.id).url ?? null,
+        };
+        if (!ctx.listen)
+          return {
+            llamada,
+            aviso:
+              "La IA de audio está desactivada (falta la clave de OpenRouter). Usa el enlace 'escuchar' para oírla en el panel.",
+          };
+        const r = await ctx.listen(c.id, a.pregunta);
+        return r.transcript
+          ? { llamada, transcripcion: r.text, modelo: r.model }
+          : { llamada, pregunta: a.pregunta, respuesta: r.text, modelo: r.model };
+      }),
+  );
+
+  /** La llamada de 'id' o, si no, la última contestada con grabación de 'numero'. */
+  const recordedCall = (id?: number, numero?: string) => {
+    let cid = id;
+    if (!cid && numero) {
+      const h = numberHistory(db, numero);
+      cid = h?.calls.find((c) => c.answered && c.record)?.id;
+      if (!cid) throw new PeriodError("Ese teléfono no tiene llamadas contestadas con grabación");
+    }
+    if (!cid) throw new PeriodError("Indica el id de la llamada o un teléfono");
+    const c = callById(db, cid);
+    if (!c) throw new PeriodError("No encuentro esa llamada");
+    if (!c.record) throw new PeriodError("Esa llamada no tiene grabación");
+    return c;
+  };
+  const clockArg = (what: string) =>
+    z
+      .union([z.number().int().min(0), z.string().max(10)])
+      .optional()
+      .describe(`${what}: segundos (95) o minuto:segundo ("1:35"), como los marca la transcripción`);
+
+  server.registerTool(
+    "audio_llamada",
+    {
+      title: "Audio de una llamada (MP3)",
+      description: `Da la grabación de una llamada para oírla o descargarla: un enlace al MP3 que se abre en el navegador sin iniciar sesión y otro que lo descarga. Valen 2 horas y dejan de valer si se revoca tu acceso. Puede ser la llamada entera, un trozo ('desde' y 'hasta', por ejemplo el minuto que marca la transcripción de 'escuchar_llamada') o el momento en que se habla de algo ('tema', por ejemplo «la objeción del precio»: la IA lo busca en la transcripción y corta ese trozo, y dice si se habla de ello en otros momentos). Con incluir_audio=true el audio va también dentro de la respuesta (Claude Code lo guarda como un archivo MP3), hasta ${MAX_INLINE_LABEL} por respuesta: si es más largo, va la primera parte y 'siguiente_parte' dice desde dónde pedir la siguiente. Claude no oye el audio: para saber qué se dijo usa 'escuchar_llamada'. La llamada se indica por su id o por teléfono (la última contestada con grabación).`,
+      inputSchema: {
+        id: z.number().int().positive().optional().describe("Id de la llamada"),
+        numero: z.string().optional().describe("Teléfono: se usa su última llamada contestada con grabación"),
+        desde: clockArg("Desde qué momento"),
+        hasta: clockArg("Hasta qué momento"),
+        tema: z
+          .string()
+          .min(2)
+          .max(200)
+          .optional()
+          .describe(
+            "En vez de 'desde'/'hasta': de qué se habla en el trozo que quieres (p. ej. «la objeción del precio», «cuando agendan la cita»); la IA lo busca en la transcripción",
+          ),
+        // Algunos clientes (o una lista de herramientas guardada de antes) lo mandan como texto.
+        incluir_audio: z
+          .union([z.boolean(), z.enum(["true", "false", "sí", "si", "no"])])
+          .optional()
+          .describe(
+            `true = mete también el audio en la respuesta (hasta ${MAX_INLINE_LABEL}; si es más largo, en partes)`,
+          ),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        // Fuera de /mcp (p. ej. el catálogo del panel) no hay acceso al que ligar el enlace.
+        if (!ctx.audioLink)
+          throw new PeriodError("El audio solo se puede pedir por el MCP con un acceso válido");
+        const audioLink = ctx.audioLink;
+        const topic = a.tema?.trim();
+        if (topic && (a.desde !== undefined || a.hasta !== undefined))
+          throw new PeriodError("Usa 'tema' o 'desde'/'hasta', no los dos a la vez");
+        const c = recordedCall(a.id, a.numero);
+        let fromS = parseClock(a.desde);
+        let toS = parseClock(a.hasta);
+        if (fromS === null) throw new PeriodError(`No entiendo 'desde' (${a.desde}): usa segundos o "m:ss"`);
+        if (toS === null) throw new PeriodError(`No entiendo 'hasta' (${a.hasta}): usa segundos o "m:ss"`);
+        if (fromS !== undefined && toS !== undefined && toS <= fromS)
+          throw new PeriodError("'hasta' tiene que ser después de 'desde'");
+        // La grabación empieza al descolgar: dura lo que la conversación.
+        const length = c.talk || c.total;
+        if (fromS !== undefined && length && fromS >= length)
+          throw new PeriodError(`La llamada dura ${clock(length)}: 'desde' se pasa del final`);
+        let tema: Record<string, unknown> | undefined;
+        if (topic) {
+          if (!ctx.findMoments)
+            throw new PeriodError(
+              "Buscar por tema necesita la IA, que no está activada en este servidor: usa 'desde' y 'hasta' (los minutos salen en la transcripción de 'escuchar_llamada')",
+            );
+          let found: Awaited<ReturnType<NonNullable<McpContext["findMoments"]>>>;
+          try {
+            found = await ctx.findMoments(c.id, topic);
+          } catch (e) {
+            throw new PeriodError(
+              `No he podido buscar «${topic}» en la llamada (${e instanceof Error ? e.message : String(e)}). Prueba otra vez o usa 'desde' y 'hasta'.`,
+            );
+          }
+          const [best, ...others] = found.moments;
+          if (!best)
+            throw new PeriodError(
+              `En la transcripción de esta llamada no encuentro que se hable de «${topic}». Pide la transcripción con 'escuchar_llamada' o usa 'desde' y 'hasta'.`,
+            );
+          fromS = best.fromS;
+          toS = best.toS;
+          tema = {
+            buscado: topic,
+            encontrado: best.summary,
+            ...(others.length
+              ? {
+                  otros_momentos: others.map((m) => ({
+                    desde: clock(m.fromS),
+                    hasta: clock(m.toS),
+                    que: m.summary,
+                  })),
+                }
+              : {}),
+            modelo: found.model,
+          };
+        }
+        const clipped = fromS !== undefined || toS !== undefined;
+        const clip = clipped ? { fromS: fromS ?? 0, toS } : undefined;
+        const link = audioLink(c.id, clip);
+        const want =
+          a.incluir_audio === true ||
+          a.incluir_audio === "true" ||
+          a.incluir_audio === "sí" ||
+          a.incluir_audio === "si";
+        const out: Record<string, unknown> = {
+          llamada: {
+            id: c.id,
+            hora: new Date(c.startMs).toLocaleString("es-ES", { timeZone: TZ }),
+            comercial: c.agent?.name ?? null,
+            contacto: fmtPhone(c.number).pretty,
+            conversacion: fmtDuration(c.talk),
+            fuente: c.source?.label ?? null,
+          },
+          trozo: clipped
+            ? { desde: clock(fromS ?? 0), hasta: toS !== undefined ? clock(toS) : "final" }
+            : "entera",
+          ...(tema ? { tema } : {}),
+          oir: link.url,
+          descargar: `${link.url}&dl=1`,
+          caduca: new Date(link.expMs).toLocaleString("es-ES", { timeZone: TZ }),
+          panel: listenUrl(c.id, c.startMs),
+          nota: "Quien tenga el enlace puede oír la llamada hasta que caduque: compártelo solo con quien deba oírla.",
+        };
+        const content: (
+          | { type: "text"; text: string }
+          | { type: "audio"; data: string; mimeType: string }
+        )[] = [];
+        if (want) {
+          if (!ctx.recording) {
+            out.audio_en_la_respuesta = "No disponible en este servidor; usa el enlace.";
+          } else {
+            // Como mucho MAX_INLINE_AUDIO_S por respuesta: lo que pase va en la parte siguiente.
+            const start = fromS ?? 0;
+            const end = Math.min(toS ?? Number.POSITIVE_INFINITY, start + MAX_INLINE_AUDIO_S);
+            const buf = await ctx.recording(c.record as string);
+            const part = cutMp3(buf, start, end);
+            if (!part) throw new PeriodError("Ese trozo queda fuera de la grabación");
+            const kb = Math.round(part.data.length / 1024);
+            const more = (toS ?? part.totalS) - part.endS > 1;
+            if (part.data.length > MAX_INLINE_AUDIO_BYTES) {
+              out.audio_en_la_respuesta = "No: el trozo pesa demasiado. Pide uno más corto o usa el enlace.";
+            } else {
+              out.audio_en_la_respuesta = more
+                ? `Sí, la primera parte: ${clock(part.startS)}-${clock(part.endS)} (${kb} KB). Dentro de una respuesta van como mucho ${MAX_INLINE_LABEL}: para seguir, pide desde "${clock(part.endS)}".`
+                : `Sí: ${clock(part.startS)}-${clock(part.endS)} (${kb} KB)`;
+              if (more)
+                out.siguiente_parte = {
+                  desde: clock(part.endS),
+                  ...(toS !== undefined ? { hasta: clock(toS) } : {}),
+                };
+              content.push({
+                type: "audio",
+                data: Buffer.from(part.data).toString("base64"),
+                mimeType: "audio/mpeg",
+              });
+            }
+          }
+        }
+        return { content: [{ type: "text" as const, text: JSON.stringify(out) }, ...content] };
+      } catch (e) {
+        if (e instanceof PeriodError) return fail(e.message);
+        if (e instanceof RecordingGone) return fail(e.message);
+        throw e;
+      }
+    },
   );
 
   server.registerTool(
@@ -935,6 +1574,14 @@ export function createMcpServer(db: DB, extra: () => StatusExtra, ctx: McpContex
       `Analiza al grupo formado por ${a.comerciales}: usa 'resumen' con comerciales=[${a.comerciales}] para esta semana, 'comparar' del grupo con la semana pasada, 'comparar_comerciales' entre ellos y 'seguimientos_pendientes' del grupo. Dime cómo va el grupo, quién tira y quién necesita apoyo (comparando a cada uno con su propia media) y 3 acciones concretas.`,
   );
   prompt(
+    "coaching_llamadas",
+    "Coaching de llamadas",
+    "Qué frena las ventas y cómo mejorar el discurso, con ejemplos reales",
+    { comercial: z.string().optional().describe("Opcional: solo esta persona") },
+    (a) =>
+      `Usa 'objeciones_y_temas' de los últimos 7 días${a.comercial ? ` para ${a.comercial}` : ""} y 'analisis_llamadas' de ayer${a.comercial ? ` de ${a.comercial}` : ""} con detalle completo para las 3 notas más bajas y las 3 más altas. Dime: las objeciones que más frenan y cómo responderlas mejor (con citas reales), qué hace distinto quien saca mejor nota, y 3 acciones de coaching concretas${a.comercial ? "" : " por comercial"}.`,
+  );
+  prompt(
     "seguimientos",
     "Seguimientos de hoy",
     "Leads calientes que nadie ha vuelto a llamar",
@@ -1004,6 +1651,18 @@ function buildReport(
       `## Señales (${al.referencia})`,
       "",
       ...al.alertas.map((a) => `- ${icon[a.nivel]} **${a.comercial}** · ${a.señal}: ${a.detalle}`),
+    );
+  }
+  const fc = forgottenCallbacks(db, { lookbackDays: 14, limit: 5, who: ids });
+  if (fc.total) {
+    lines.push(
+      "",
+      `## 🚨 Rellamadas olvidadas (${fc.total})`,
+      "",
+      ...fc.rellamadas.map(
+        (r) =>
+          `- ${r.numero}${r.contacto ? ` (${r.contacto})` : ""} · ${r.comercial} · pidió «${r.pidio || "más tarde"}» el ${r.llamada} · vencía el ${r.vence}`,
+      ),
     );
   }
   const f = pendingFollowUps(db, { limit: 5, who: ids });
