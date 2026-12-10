@@ -1,9 +1,17 @@
 import { useState } from "react";
-import { type CallAnalysis, INTEREST, OBJECTION_CATEGORIES, PHASES, type Phase } from "../../shared/analysis";
+import {
+  APPOINTMENT_TYPES,
+  type CallAnalysis,
+  INTEREST,
+  OBJECTION_CATEGORIES,
+  PHASES,
+  type Phase,
+  PROGRAMS,
+} from "../../shared/analysis";
 import { fmtDayShort, fmtInt } from "../../shared/format";
 import { localDay } from "../../shared/time";
 import { AnalysisDrawer, fmtScore, ScoreChip } from "../components/analysis";
-import { CallbackFlag, callbackOf } from "../components/callback";
+import { AppointmentFlag, appointmentOf, CallbackFlag, callbackOf } from "../components/callback";
 import { SaleCup } from "../components/calls";
 import { IconAlert, IconDown, IconSort, IconUp, IconX } from "../components/icons";
 import { PeriodBar } from "../components/period-bar";
@@ -29,6 +37,8 @@ export function AnalysisPage() {
   const nota = NOTA[search.get("nota") ?? ""];
   const tema = search.get("tema");
   const objecion = search.get("objecion");
+  const cita = search.get("cita") === "1" ? "1" : null;
+  const programa = search.get("programa");
   const q = {
     from: p.from,
     to: p.to,
@@ -37,6 +47,8 @@ export function AnalysisPage() {
     nota_max: nota?.[1] ?? null,
     tema,
     objecion,
+    cita,
+    programa,
   };
   const list = useAnalysisList(q, p.today);
   const sum = useAnalysisSummary(p.from, p.to, sel.key, p.today);
@@ -111,6 +123,18 @@ export function AnalysisPage() {
                 : "nadie pidió que le llamaran luego"
             }
           />
+          <Stat
+            label="Citas agendadas 📅"
+            value={s.citas.con_dato ? fmtInt(s.citas.agendadas) : "—"}
+            href={s.citas.agendadas > 0 ? `${location.pathname}?${citaLink(search)}` : undefined}
+            sub={
+              !s.citas.con_dato
+                ? "se calcula al analizar de nuevo las llamadas"
+                : s.citas.agendadas
+                  ? `${Math.round((s.citas.agendadas / s.citas.con_dato) * 100)} % de las analizadas · ${appointmentMix(s.citas.por_tipo)}`
+                  : "ninguna llamada acabó con cita"
+            }
+          />
         </div>
       )}
 
@@ -168,6 +192,55 @@ export function AnalysisPage() {
 
               <div className="card">
                 <div className="card-head">
+                  <h2>Programas por los que preguntan</h2>
+                </div>
+                <div className="card-body">
+                  {s.programas.length === 0 ? (
+                    <p className="muted small">
+                      {s.citas.con_dato
+                        ? "En estas llamadas no se habló de ningún programa."
+                        : "Se calcula al analizar de nuevo las llamadas."}
+                    </p>
+                  ) : (
+                    <>
+                      <p className="card-note">
+                        Lo que pregunta la persona en la llamada (📅 = citas que salen). Toca uno para
+                        filtrar.
+                      </p>
+                      <div className="phase-bars">
+                        {s.programas.map((pr) => (
+                          <button
+                            key={pr.programa}
+                            type="button"
+                            className="phase-row prog-row"
+                            aria-pressed={programa === pr.programa}
+                            onClick={() =>
+                              setParams({ programa: programa === pr.programa ? null : pr.programa })
+                            }
+                            title={`${pr.nombre}: ${pr.llamadas} llamadas (${pr.principal} como programa principal) · ${pr.citas} con cita`}
+                          >
+                            <span>
+                              {pr.nombre}
+                              {pr.citas ? <span className="muted"> · 📅 {fmtInt(pr.citas)}</span> : null}
+                            </span>
+                            <span className="phase-track" aria-hidden="true">
+                              <i
+                                style={{
+                                  width: `${(pr.llamadas / Math.max(1, s.programas[0]?.llamadas ?? 1)) * 100}%`,
+                                }}
+                              />
+                            </span>
+                            <b className="num">{fmtInt(pr.llamadas)}</b>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="card">
+                <div className="card-head">
                   <h2>Nota media por fase</h2>
                 </div>
                 <div className="card-body">
@@ -195,9 +268,15 @@ export function AnalysisPage() {
                     {s.por_comercial.map((a) => (
                       <div key={a.comercial} className="phase-row">
                         <span
-                          title={`${a.comercial} · ${a.llamadas} llamadas analizadas${a.rellamadas_olvidadas ? ` · ${a.rellamadas_olvidadas} rellamadas olvidadas` : ""}`}
+                          title={`${a.comercial} · ${a.llamadas} llamadas analizadas${a.citas ? ` · ${a.citas} citas agendadas` : ""}${a.rellamadas_olvidadas ? ` · ${a.rellamadas_olvidadas} rellamadas olvidadas` : ""}`}
                         >
                           {a.comercial} <span className="muted">· {fmtInt(a.llamadas)}</span>
+                          {a.citas ? (
+                            <span className="agent-cita" aria-label={`${a.citas} citas agendadas`}>
+                              {" "}
+                              📅 {fmtInt(a.citas)}
+                            </span>
+                          ) : null}
                           {a.rellamadas_olvidadas ? (
                             <span
                               className="agent-cb"
@@ -257,6 +336,27 @@ export function AnalysisPage() {
               </option>
             ))}
           </select>
+          <select
+            className="select"
+            aria-label="Programa"
+            value={programa ?? ""}
+            onChange={(e) => setParams({ programa: e.target.value || null })}
+          >
+            <option value="">Cualquier programa</option>
+            {Object.entries(PROGRAMS).map(([k, v]) => (
+              <option key={k} value={k}>
+                Pregunta por {v}
+              </option>
+            ))}
+          </select>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={cita === "1"}
+              onChange={(e) => setParams({ cita: e.target.checked ? "1" : null })}
+            />
+            Solo con cita 📅
+          </label>
           {tema ? (
             <button type="button" className="chip topic active" onClick={() => setParams({ tema: null })}>
               Tema: {tema} <IconX />
@@ -289,6 +389,21 @@ export function AnalysisPage() {
       <AnalysisDrawer id={open} onClose={() => setOpen(null)} />
     </>
   );
+}
+
+/** «2 videollamadas · 5 llamadas» (solo los tipos que hay). */
+function appointmentMix(t: Record<keyof typeof APPOINTMENT_TYPES, number>): string {
+  const parts = (Object.keys(APPOINTMENT_TYPES) as (keyof typeof APPOINTMENT_TYPES)[])
+    .filter((k) => t[k] > 0)
+    .map((k) => `${fmtInt(t[k])} ${APPOINTMENT_TYPES[k].toLowerCase()}${t[k] === 1 ? "" : "s"}`);
+  return parts.join(" · ") || "—";
+}
+
+/** La misma página con el filtro «Solo con cita» puesto. */
+function citaLink(search: URLSearchParams): string {
+  const q = new URLSearchParams(search);
+  q.set("cita", "1");
+  return q.toString();
 }
 
 type Objection = { categoria: string; nombre: string; veces: number; resueltas: number; ejemplos: string[] };
@@ -479,7 +594,7 @@ function AnalysisTable({
           {head("Nota", "nota", "c")}
           <th>Interés</th>
           <th>Objeciones</th>
-          <th>Temas</th>
+          <th>Programa y temas</th>
           <th className="r" aria-label="Grabación" />
         </tr>
       </thead>
@@ -523,6 +638,7 @@ function AnalysisTable({
                 }
               />
               <CallbackFlag callback={callbackOf(a)} />
+              <AppointmentFlag appointment={appointmentOf(a)} />
             </td>
             <td>
               {a.objeciones.length === 0 ? (
@@ -540,7 +656,12 @@ function AnalysisTable({
             </td>
             <td>
               <span className="chips">
-                {a.temas.slice(0, 3).map((t) => (
+                {(a.programas ?? []).slice(0, 2).map((x) => (
+                  <span key={x} className="chip prog" title="Programa por el que pregunta">
+                    {PROGRAMS[x]}
+                  </span>
+                ))}
+                {a.temas.slice(0, a.programas?.length ? 2 : 3).map((t) => (
                   <span key={t} className="chip topic">
                     {t}
                   </span>

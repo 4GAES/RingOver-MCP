@@ -328,6 +328,38 @@ const MIGRATIONS: string[] = [
   ALTER TABLE call_analyses ADD COLUMN schema_v INTEGER NOT NULL DEFAULT 1;
   CREATE INDEX call_analyses_callback ON call_analyses(callback_due_ms) WHERE callback_due_ms IS NOT NULL;
   `,
+  // 12 — Cita agendada (cuándo es) y reintentos al reanalizar: si falla el reanálisis de una
+  // llamada ya analizada, se conserva el análisis anterior y se reintenta (como mucho 3 veces).
+  `
+  ALTER TABLE call_analyses ADD COLUMN cita_ms INTEGER;
+  ALTER TABLE call_analyses ADD COLUMN retry_fails INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE call_analyses ADD COLUMN retry_ms INTEGER;
+  CREATE INDEX call_analyses_cita ON call_analyses(cita_ms) WHERE cita_ms IS NOT NULL;
+  `,
+  // 13 — Registro del gasto de análisis por día (de Madrid): llamadas nuevas y reanálisis por
+  // separado, con lo que costó cada pasada, para los topes diarios.
+  `
+  CREATE TABLE analysis_spend (
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('nueva', 'reanalisis')),
+    n INTEGER NOT NULL DEFAULT 0,
+    usd REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, kind)
+  );
+  `,
+  // 14 — Qué lista de herramientas del MCP tiene cada conexión (por sesión, o por token si la
+  // app no manda sesión), para avisarla sola cuando cambia y que no haya que reconectar.
+  `
+  CREATE TABLE mcp_tools_seen (
+    key TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    seen_ms INTEGER NOT NULL
+  );
+  -- Las conexiones que ya existían tienen la lista de antes: se les avisará en su próxima consulta.
+  INSERT INTO mcp_tools_seen (key, version, seen_ms)
+    SELECT DISTINCT token_id, 'antes', CAST(strftime('%s', 'now') AS INTEGER) * 1000
+    FROM mcp_calls WHERE token_id IS NOT NULL AND method = 'tools/call';
+  `,
 ];
 
 export function openDb(path: string): DB {

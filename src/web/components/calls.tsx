@@ -5,7 +5,7 @@ import { LARGA_S } from "../../shared/metrics";
 import { localDay } from "../../shared/time";
 import { useNumber } from "../lib/api";
 import { AnalysisDrawer, ScoreChip } from "./analysis";
-import { CallbackFlag } from "./callback";
+import { AppointmentFlag, CallbackFlag } from "./callback";
 import {
   IconDown,
   IconPhoneIn,
@@ -218,6 +218,7 @@ export function CallsTable({
                   {STATES[c.state ?? ""] ?? capitalize((c.state ?? "—").toLowerCase())}
                   <SaleCup sale={c.sale} />
                   <CallbackFlag callback={c.callback} />
+                  <AppointmentFlag appointment={c.appointment} />
                 </td>
                 <td className="r num">
                   {c.answered ? (
@@ -386,6 +387,7 @@ export function NumberDrawer({ number, onClose }: { number: string | null; onClo
                 </div>
                 <span className="hist-tags">
                   <CallbackFlag callback={c.callback} />
+                  <AppointmentFlag appointment={c.appointment} />
                   <TypeChip isNew={c.isNew} />
                 </span>
                 {c.record && c.answered ? <PlayButton track={trackOf(c)} /> : null}

@@ -1,9 +1,10 @@
-import type { CallAnalysis } from "../../shared/analysis";
+import { APPOINTMENT_TYPES, type CallAnalysis } from "../../shared/analysis";
 import type { CallItem } from "../../shared/api";
 import { fmtDayShort } from "../../shared/format";
 import { localDay } from "../../shared/time";
 
 // «Llámame en otro momento»: 🚨 si venció y nadie le ha vuelto a llamar, ⏰ si aún no toca.
+// Y la cita agendada (📅): el comercial presentó el programa y quedaron en una próxima conversación con día.
 
 export type Callback = NonNullable<CallItem["callback"]>;
 
@@ -47,6 +48,46 @@ export function CallbackNote({ a }: { a: CallAnalysis }) {
     <p className={`cb-note ${cb.state}`}>
       <span aria-hidden="true">{cb.state === "olvidada" ? "🚨" : cb.state === "pendiente" ? "⏰" : "✓"}</span>
       {callbackText(cb)}
+    </p>
+  );
+}
+
+// ── Cita agendada ────────────────────────────────────────────────────────────
+
+export type AppointmentInfo = NonNullable<CallItem["appointment"]>;
+
+/** «jue 22 oct, 18:00», o solo el día si no se dijo hora. */
+const whenAppointment = (ap: AppointmentInfo) => (ap.hasTime ? when(ap.ms) : fmtDayShort(localDay(ap.ms)));
+
+export function appointmentText(ap: AppointmentInfo): string {
+  const base = `Cita agendada: ${APPOINTMENT_TYPES[ap.type].toLowerCase()} el ${whenAppointment(ap)}`;
+  return ap.detail ? `${base}. ${ap.detail}` : `${base}.`;
+}
+
+/** La cita de un análisis con la forma de la de una llamada. */
+export const appointmentOf = (a: CallAnalysis): AppointmentInfo | null =>
+  a.cita?.momento
+    ? { ms: Date.parse(a.cita.momento), hasTime: !!a.cita.hora, type: a.cita.tipo, detail: a.cita.detalle }
+    : null;
+
+export function AppointmentFlag({ appointment }: { appointment: CallItem["appointment"] }) {
+  if (!appointment) return null;
+  const label = appointmentText(appointment);
+  return (
+    <span className="cb-flag cita" title={label} role="img" aria-label={label}>
+      📅
+    </span>
+  );
+}
+
+/** Franja del panel del análisis: con quién y cuándo quedaron. */
+export function AppointmentNote({ a }: { a: CallAnalysis }) {
+  const ap = appointmentOf(a);
+  if (!ap) return null;
+  return (
+    <p className="cb-note cita">
+      <span aria-hidden="true">📅</span>
+      {appointmentText(ap)}
     </p>
   );
 }

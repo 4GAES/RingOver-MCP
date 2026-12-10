@@ -164,6 +164,7 @@ export interface CallsQuery {
   orden?: string | null;
   tipo?: string | null;
   resultado?: string | null;
+  programa?: string | null;
   duracion?: string | null;
   numero?: string | null;
 }
@@ -186,6 +187,8 @@ export interface AnalysisQuery {
   nota_max?: number | null;
   tema?: string | null;
   objecion?: string | null;
+  cita?: string | null;
+  programa?: string | null;
 }
 
 /** Análisis de cada llamada con IA en un periodo (con filtros). */

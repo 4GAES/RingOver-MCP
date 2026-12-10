@@ -245,7 +245,7 @@ export function Landing() {
                     <b>12 meses</b> de histórico importado
                   </li>
                   <li>
-                    <b>19</b> herramientas para tu IA
+                    <b>20</b> herramientas para tu IA
                   </li>
                   <li>
                     <b>3 min</b> entre sincronizaciones
@@ -438,7 +438,7 @@ export function Landing() {
                 <p className="lp-kicker">Pregúntale a tu IA</p>
                 <h2>Claude, ChatGPT o Cursor, conectados a tu Ringover</h2>
                 <p className="lp-lead">
-                  Un servidor MCP con 19 herramientas: resúmenes, alertas, seguimientos pendientes, las
+                  Un servidor MCP con 20 herramientas: resúmenes, alertas, seguimientos pendientes, las
                   mejores horas para llamar o el informe semanal listo para Slack. Del equipo entero, de una
                   persona o del grupo que elijas. Se conecta en un clic, sin copiar tokens.
                 </p>

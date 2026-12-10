@@ -83,13 +83,14 @@ export function saveAnalysis(
       ).run(id, i, o.categoria, o.resuelta ? 1 : 0, o.cita || o.detalle || null);
     });
     db.prepare(
-      `INSERT INTO call_analyses (cdr_id, status, attempts, data, nota, conversacion_real, model, cost_usd, audio_s, error, created_ms, updated_ms, callback_due_ms, schema_v)
-       VALUES (?, 'ok', COALESCE((SELECT attempts FROM call_analyses WHERE cdr_id = ?), 0) + 1, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
+      `INSERT INTO call_analyses (cdr_id, status, attempts, data, nota, conversacion_real, model, cost_usd, audio_s, error, created_ms, updated_ms, callback_due_ms, schema_v, cita_ms, retry_fails, retry_ms)
+       VALUES (?, 'ok', COALESCE((SELECT attempts FROM call_analyses WHERE cdr_id = ?), 0) + 1, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 0, NULL)
        ON CONFLICT(cdr_id) DO UPDATE SET status = 'ok', attempts = excluded.attempts, data = excluded.data,
          nota = excluded.nota, conversacion_real = excluded.conversacion_real, model = excluded.model,
          cost_usd = COALESCE(call_analyses.cost_usd, 0) + COALESCE(excluded.cost_usd, 0),
          audio_s = excluded.audio_s, error = NULL, updated_ms = excluded.updated_ms,
-         callback_due_ms = excluded.callback_due_ms, schema_v = excluded.schema_v`,
+         callback_due_ms = excluded.callback_due_ms, schema_v = excluded.schema_v,
+         cita_ms = excluded.cita_ms, retry_fails = 0, retry_ms = NULL`,
     ).run(
       id,
       id,
@@ -103,6 +104,7 @@ export function saveAnalysis(
       now,
       a.rellamada?.pedida && a.rellamada.vence ? Date.parse(a.rellamada.vence) : null,
       a.version,
+      a.cita?.momento ? Date.parse(a.cita.momento) : null,
     );
     db.exec("COMMIT");
   } catch (e) {
@@ -111,7 +113,11 @@ export function saveAnalysis(
   }
 }
 
-/** Fallo de una llamada: se reintenta más tarde (hasta 3 veces) salvo que no haya audio. */
+/**
+ * Fallo de una llamada: se reintenta más tarde (hasta 3 veces) salvo que no haya audio.
+ * Si ya tenía un análisis bueno (se estaba reanalizando), se conserva tal cual: solo se apunta el
+ * fallo para reintentarlo pasada media hora, como mucho 3 veces.
+ */
 export function saveFailure(
   db: DB,
   id: number,
@@ -123,8 +129,12 @@ export function saveFailure(
   db.prepare(
     `INSERT INTO call_analyses (cdr_id, status, attempts, error, cost_usd, created_ms, updated_ms)
      VALUES (?, ?, 1, ?, ?, ?, ?)
-     ON CONFLICT(cdr_id) DO UPDATE SET status = excluded.status, attempts = call_analyses.attempts + 1,
+     ON CONFLICT(cdr_id) DO UPDATE SET
+       status = CASE WHEN call_analyses.status = 'ok' THEN 'ok' ELSE excluded.status END,
+       attempts = CASE WHEN call_analyses.status = 'ok' THEN call_analyses.attempts ELSE call_analyses.attempts + 1 END,
+       retry_fails = CASE WHEN call_analyses.status = 'ok' THEN call_analyses.retry_fails + 1 ELSE call_analyses.retry_fails END,
+       retry_ms = CASE WHEN call_analyses.status = 'ok' THEN excluded.updated_ms ELSE call_analyses.retry_ms END,
        error = excluded.error, cost_usd = COALESCE(call_analyses.cost_usd, 0) + COALESCE(excluded.cost_usd, 0),
-       updated_ms = excluded.updated_ms`,
+       updated_ms = CASE WHEN call_analyses.status = 'ok' THEN call_analyses.updated_ms ELSE excluded.updated_ms END`,
   ).run(id, status, error.slice(0, 500), costUsd, now, now);
 }

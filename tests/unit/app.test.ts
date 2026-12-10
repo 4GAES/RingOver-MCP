@@ -328,6 +328,22 @@ describe("MCP", () => {
     expect(text).toMatch(/inexistente/);
   });
 
+  it("el filtro de cita acepta true y también el texto «true» o «sí»", async () => {
+    const app = setup();
+    for (const cita of [true, "true", "sí", false]) {
+      const res = await (
+        await rpc(app, {
+          jsonrpc: "2.0",
+          id: 7,
+          method: "tools/call",
+          params: { name: "analisis_llamadas", arguments: { cita, programa: "ai" } },
+        })
+      ).json();
+      expect(res.error).toBeUndefined();
+      expect(res.result.isError).toBeFalsy();
+    }
+  });
+
   it("exige el token", async () => {
     expect((await rpc(setup(), { jsonrpc: "2.0", id: 1, method: "tools/list" }, "malo")).status).toBe(401);
   });

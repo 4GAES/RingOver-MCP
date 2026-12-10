@@ -15,6 +15,9 @@ export function mp3(frames: number, id3 = true): Uint8Array {
   return out;
 }
 
+/** Sin cita agendada (lo que devuelve la IA cuando no quedan en nada). */
+export const noAppointment = { agendada: false, tipo: "llamada", fecha: "", hora: "", detalle: "" } as const;
+
 export const goodAnalysis = (over: Partial<ModelAnalysis> = {}): ModelAnalysis => ({
   conversacion_real: true,
   resumen: "Interesada en el bootcamp de datos; le preocupa el precio.",
@@ -47,6 +50,8 @@ export const goodAnalysis = (over: Partial<ModelAnalysis> = {}): ModelAnalysis =
   },
   temas: ["Financiación", "salidas profesionales", "  Horarios del bootcamp."],
   rellamada: { pedida: false, cuando: "", fecha: "", hora: "" },
+  programas: ["ds"],
+  cita: noAppointment,
   ...over,
 });
 

@@ -55,6 +55,40 @@ export interface CallbackRequest {
   hora: string;
 }
 
+/** Programas de 4Geeks España (mismos códigos que el curso del CRM). */
+export const PROGRAMS = {
+  ai: "IA",
+  fs: "Full Stack",
+  ds: "Data Science",
+  cs: "Ciberseguridad",
+  otro: "Otro",
+} as const;
+export type Program = keyof typeof PROGRAMS;
+
+export const APPOINTMENT_TYPES = {
+  llamada: "Llamada",
+  videollamada: "Videollamada",
+  presencial: "Presencial",
+  otra: "Otra",
+} as const;
+export type AppointmentType = keyof typeof APPOINTMENT_TYPES;
+
+/**
+ * Cita agendada: comercial y estudiante quedan en una próxima conversación con día concreto
+ * (segunda llamada, videollamada o asesoría, visita…). Más estricta que la rellamada: un
+ * «llámame luego» o «esta tarde» sin hora no es una cita.
+ */
+export interface Appointment {
+  agendada: boolean;
+  tipo: AppointmentType;
+  /** Día (AAAA-MM-DD). */
+  fecha: string;
+  /** Hora (HH:MM) si se dijo; "" si no. */
+  hora: string;
+  /** Cómo quedaron, breve: «videollamada el jueves a las 18:00 con su pareja». */
+  detalle: string;
+}
+
 /** Cómo va una rellamada: aún no toca, ya se le llamó o venció sin que nadie le llamara (🚨). */
 export type CallbackState = "pendiente" | "hecha" | "olvidada";
 
@@ -82,15 +116,22 @@ export interface ModelAnalysis {
   temas: string[];
   /** Falta en los análisis anteriores al 30-nov-2026 (versión 1). */
   rellamada?: CallbackRequest;
+  /** Programas por los que pregunta el estudiante, el principal primero (desde la versión 4). */
+  programas?: Program[];
+  /** Desde la versión 4. */
+  cita?: Appointment;
 }
 
 /** El JSON de una llamada analizada (versión 1): datos de la llamada + análisis. */
-export interface CallAnalysis extends Omit<ModelAnalysis, "calificacion" | "rellamada"> {
+export interface CallAnalysis extends Omit<ModelAnalysis, "calificacion" | "rellamada" | "cita"> {
   /**
    * 2: con «rellamada» y «No es buen momento» solo para el momento vital. 3: la fecha de la
    * rellamada también cuando dice un periodo («la semana que viene», «después de Navidad»).
+   * 4: con «programas» (por los que pregunta) y «cita» (si quedaron con día).
    */
-  version: 1 | 2 | 3;
+  version: 1 | 2 | 3 | 4 | 5 | 6;
+  /** Si quedaron en una próxima conversación con día: cuándo es (ISO). null si no hay cita. */
+  cita?: (Appointment & { momento: string | null }) | null;
   /** Si pidió que le llamaran en otro momento, cuándo vence y cómo va (se calcula al leer). */
   rellamada?: (CallbackRequest & { vence: string | null; estado: CallbackState | null }) | null;
   llamada: {
@@ -150,6 +191,10 @@ export interface AnalysisSummary {
   interes: Record<Interest, number>;
   /** Llamadas en las que pidió que le llamaran en otro momento, y cómo van. */
   rellamadas: { pedidas: number; olvidadas: number; pendientes: number; hechas: number };
+  /** Llamadas que acabaron con cita agendada (solo análisis de la versión 4 en adelante). */
+  citas: { agendadas: number; por_tipo: Record<AppointmentType, number>; con_dato: number };
+  /** Por qué programa preguntan (una llamada cuenta en cada programa que nombra). */
+  programas: { programa: Program; nombre: string; llamadas: number; principal: number; citas: number }[];
   por_comercial: {
     comercial: string;
     comercial_id: number | null;
@@ -157,6 +202,8 @@ export interface AnalysisSummary {
     nota_media: number | null;
     /** 🚨 Le pidieron que llamara en otro momento, ya pasó y nadie llamó. */
     rellamadas_olvidadas: number;
+    /** Llamadas que acabaron con cita agendada. */
+    citas: number;
   }[];
   objeciones: {
     categoria: ObjectionCategory;

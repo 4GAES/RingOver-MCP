@@ -42,6 +42,7 @@ const EXPECTED_TOOLS = [
   "analisis_llamadas",
   "objeciones_y_temas",
   "escuchar_llamada",
+  "audio_llamada",
   "calidad_por_fuente",
 ];
 
@@ -532,6 +533,9 @@ export async function runAcceptance(opts: {
   );
   await check("Validación", "escuchar_llamada sin llamada → pide el id o un teléfono", () =>
     mustFail("escuchar_llamada", {}, /id de la llamada o un teléfono/),
+  );
+  await check("Validación", "audio_llamada sin llamada → pide el id o un teléfono", () =>
+    mustFail("audio_llamada", {}, /id de la llamada o un teléfono/),
   );
   await check("Validación", "Un nombre que no existe en un grupo → error que lo nombra", () =>
     mustFail("resumen", { comerciales: [groupNames[0] ?? "x", "Nadie Inventado"] }, /Nadie Inventado/),

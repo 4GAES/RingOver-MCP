@@ -81,3 +81,47 @@ export function splitMp3(buf: Uint8Array, maxBytes: number): { parts: Mp3Part[];
   if (chunkStart < buf.length) parts.push({ data: buf.subarray(chunkStart), startS: chunkStartS, endS: t });
   return { parts, seconds: Math.round(t) };
 }
+
+/**
+ * Trozo del MP3 entre `fromS` y `toS` segundos (sin `toS`, hasta el final), cortando entre
+ * fotogramas y sin la etiqueta ID3. null si no reconoce fotogramas (no es MP3) o si el trozo
+ * queda vacío (empieza después del final).
+ */
+export function cutMp3(
+  buf: Uint8Array,
+  fromS: number,
+  toS?: number,
+): { data: Uint8Array; startS: number; endS: number; totalS: number } | null {
+  let pos = audioStart(buf);
+  let t = 0;
+  let frames = 0;
+  let start = -1;
+  let startS = 0;
+  let end = -1;
+  let endS = 0;
+  while (pos < buf.length) {
+    const f = frameAt(buf, pos);
+    if (!f) {
+      pos++;
+      continue;
+    }
+    frames++;
+    if (start < 0 && t + f.seconds / 2 >= fromS) {
+      start = pos;
+      startS = t;
+    }
+    if (start >= 0 && end < 0 && toS !== undefined && t + f.seconds / 2 >= toS) {
+      end = pos;
+      endS = t;
+    }
+    pos += f.length;
+    t += f.seconds;
+  }
+  if (!frames || start < 0) return null;
+  if (end < 0) {
+    end = buf.length;
+    endS = t;
+  }
+  if (end <= start) return null;
+  return { data: buf.subarray(start, end), startS, endS, totalS: t };
+}

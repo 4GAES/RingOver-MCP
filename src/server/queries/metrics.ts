@@ -1,4 +1,4 @@
-import type { CallbackState } from "../../shared/analysis";
+import type { Appointment, CallbackState, Program } from "../../shared/analysis";
 import type {
   AgentDetail,
   AgentOption,
@@ -460,7 +460,9 @@ export interface CallFilters {
    * «vendidas»: llamadas a quien compró, hechas hasta el día de la venta. «olvidadas»: pidió que le
    * llamaran en otro momento, venció y nadie le llamó (🚨). «rellamadas»: todas las que lo pidieron.
    */
-  resultado?: "contestadas" | "no_contestadas" | "vendidas" | "olvidadas" | "rellamadas";
+  resultado?: "contestadas" | "no_contestadas" | "vendidas" | "olvidadas" | "rellamadas" | "citas";
+  /** Programa por el que preguntó en la llamada (análisis con IA). */
+  programa?: Program;
   duracion?: "mas15" | "menos5" | "entre5y15";
   numero?: string;
   /** Fuente del lead; "ninguna" = llamadas sin deal en el CRM. */
@@ -503,6 +505,9 @@ type CallDbRow = {
   cb_state: CallbackState | null;
   cb_due_ms: number | null;
   cb_cuando: string | null;
+  cita_ms: number | null;
+  cita: string | null;
+  programas: string | null;
 };
 
 const toItem = (r: CallDbRow, refs: Map<number, AgentRef>): CallItem => ({
@@ -525,7 +530,15 @@ const toItem = (r: CallDbRow, refs: Map<number, AgentRef>): CallItem => ({
   sale: r.sale_won_ms ? { wonMs: r.sale_won_ms, price: r.sale_price } : null,
   callback:
     r.cb_state && r.cb_due_ms ? { state: r.cb_state, dueMs: r.cb_due_ms, when: r.cb_cuando || null } : null,
+  appointment: appointmentOf(r),
+  programs: r.programas ? (JSON.parse(r.programas) as Program[]) : [],
 });
+
+function appointmentOf(r: CallDbRow): CallItem["appointment"] {
+  if (r.cita_ms === null || !r.cita) return null;
+  const c = JSON.parse(r.cita) as Appointment;
+  return { ms: r.cita_ms, hasTime: !!c.hora, type: c.tipo, detail: c.detalle };
+}
 
 /**
  * La venta de una llamada (para la copa): un deal ganado del mismo contacto (estado 1 con fecha de
@@ -551,7 +564,10 @@ const callCols = (now: number) =>
   `(SELECT ld.price FROM lead_deals ld WHERE ${SALE_SQL} ORDER BY ld.won_ms LIMIT 1) AS sale_price, ` +
   `(SELECT ${crmOriginSql("ld")} FROM lead_deals ld WHERE ld.deal_id = calls.lead_deal_id) AS lead_crm, ` +
   "(SELECT 1 FROM call_analyses ca WHERE ca.cdr_id = calls.cdr_id AND ca.status = 'ok') AS analyzed, " +
-  "(SELECT nota FROM call_analyses ca WHERE ca.cdr_id = calls.cdr_id AND ca.status = 'ok') AS nota";
+  "(SELECT nota FROM call_analyses ca WHERE ca.cdr_id = calls.cdr_id AND ca.status = 'ok') AS nota, " +
+  "(SELECT cita_ms FROM call_analyses ca WHERE ca.cdr_id = calls.cdr_id AND ca.status = 'ok') AS cita_ms, " +
+  "(SELECT json_extract(ca.data, '$.cita') FROM call_analyses ca WHERE ca.cdr_id = calls.cdr_id AND ca.status = 'ok' AND ca.cita_ms IS NOT NULL) AS cita, " +
+  "(SELECT json_extract(ca.data, '$.programas') FROM call_analyses ca WHERE ca.cdr_id = calls.cdr_id AND ca.status = 'ok') AS programas";
 
 /** La fuente del lead tal y como la ve el panel. */
 export function leadSourceOf(
@@ -587,6 +603,16 @@ export function listCalls(db: DB, f: CallFilters, now = Date.now()): CallsPage {
   if (f.resultado === "vendidas") where.push(`EXISTS (SELECT 1 FROM lead_deals ld WHERE ${SALE_SQL})`);
   if (f.resultado === "olvidadas") where.push(`(${callbackStateSql("calls", now)}) = 'olvidada'`);
   if (f.resultado === "rellamadas") where.push(`${callbackDueSql("calls")} IS NOT NULL`);
+  if (f.resultado === "citas")
+    where.push(
+      "EXISTS (SELECT 1 FROM call_analyses ca WHERE ca.cdr_id = calls.cdr_id AND ca.status = 'ok' AND ca.cita_ms IS NOT NULL)",
+    );
+  if (f.programa) {
+    where.push(
+      "EXISTS (SELECT 1 FROM call_analyses ca, json_each(ca.data, '$.programas') p WHERE ca.cdr_id = calls.cdr_id AND ca.status = 'ok' AND p.value = ?)",
+    );
+    params.push(f.programa);
+  }
   if (f.duracion === "mas15") where.push(`is_answered = 1 AND incall_s >= ${LARGA_S}`);
   if (f.duracion === "menos5") where.push(`is_answered = 1 AND incall_s < ${CORTA_S}`);
   if (f.duracion === "entre5y15")

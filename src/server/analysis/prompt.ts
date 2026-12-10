@@ -1,4 +1,4 @@
-import { OBJECTION_CATEGORIES, PHASES } from "../../shared/analysis";
+import { APPOINTMENT_TYPES, OBJECTION_CATEGORIES, PHASES, PROGRAMS } from "../../shared/analysis";
 
 // Instrucciones para la IA. La rúbrica de la nota es la misma para todas las llamadas:
 // así las notas se pueden comparar entre comerciales y entre días.
@@ -28,6 +28,8 @@ Reglas:
 - calificacion: nota de 0 a 10 por fase (${list(PHASES)}) y una nota global que pondere lo que más acerca la inscripción (no es la media). Escala: 0-2 no lo hizo cuando tocaba o lo hizo muy mal; 3-4 flojo; 5-6 correcto; 7-8 bien; 9-10 excelente. Si el estudiante no planteó objeciones, puntúa manejo_objeciones por cómo anticipó dudas. justificacion en 1-2 frases.
 - interes_estudiante: alto, medio, bajo o no_aplica.
 - rellamada: pedida = true si el estudiante pide o acepta que le llamen en otro momento (porque ahora no puede hablar o quiere seguir más tarde) o si el comercial queda en llamarle en un momento concreto. Si es el estudiante quien dice que llamará él, o no se queda en nada, pedida = false. cuando: cómo se dijo, breve («por la tarde», «mañana a las 17:00», «la semana que viene»; "" si pedida = false). fecha: el día (AAAA-MM-DD) en que toca llamar, calculado desde la fecha de la llamada. Si dice un día («mañana», «el lunes»), ese día; si dice un periodo («la semana que viene», «en enero», «después de Navidad», «cuando vuelva de vacaciones el día 10»), el primer día laborable de ese periodo. Solo "" si no dice ningún día ni periodo («luego», «por la tarde», «en un rato»). hora: HH:MM si se dijo una hora («a las cinco de la tarde» = 17:00; «por la tarde» sin hora = ""); si no, "".
+- programas: los programas por los que pregunta o se interesa el estudiante en ESTA llamada, el principal primero (de: ${list(PROGRAMS)}). ai = cualquier programa de inteligencia artificial (AI Engineering, IA aplicada, IA para desarrolladores…); fs = desarrollo web Full Stack; ds = Data Science o machine learning; cs = ciberseguridad; otro = otro curso o formación. Si duda entre varios o el comercial le ofrece otro y le interesa, ponlos todos. [] si no se habla de ningún programa.
+- cita: agendada = true SOLO si comercial y estudiante quedan en una próxima conversación con un día concreto: una segunda llamada, una videollamada o asesoría, una visita o una sesión informativa («te llamo mañana a las 11», «el jueves a las 18:00 hacemos una videollamada», «quedamos el lunes para la entrevista»). Cuenta un día concreto (hoy con hora, mañana, el viernes, el día 12…). NO es cita: «llámame luego», «en un rato», «esta tarde» sin hora, «la semana que viene» sin día, ni que el estudiante diga que escribirá o llamará él, ni enviar información por WhatsApp o correo. tipo (de: ${list(APPOINTMENT_TYPES)}): llamada si es otra llamada de teléfono. fecha: AAAA-MM-DD calculada desde la fecha de la llamada. hora: HH:MM si se dijo; si no, "". detalle: cómo quedaron, en una frase breve. Si agendada = false: tipo «llamada», fecha "", hora "" y detalle "".
 - temas: entre 3 y 8 temas de los que se habló, en español, en minúsculas, de 1 a 4 palabras y sin nombres de personas. ${catalog}
 - Privacidad: nunca incluyas teléfonos, emails, DNI, direcciones ni datos de pago; sustitúyelos por [dato].
 - Escribe en español de España, claro y breve.`;
@@ -51,7 +53,7 @@ export const partPrompt = (i: number, n: number, from: string, to: string) =>
   `Esta grabación es la parte ${i} de ${n} de una llamada larga (de ${from} a ${to}). Devuelve las notas de ESTA parte según el esquema; después se unirán todas.`;
 
 export const mergePrompt = (notes: unknown[]) =>
-  `Esta llamada se analizó por partes porque es larga. Notas de cada parte, en orden:\n${JSON.stringify(notes)}\n\nCon ellas, devuelve el análisis completo de la llamada según el esquema (une objeciones repetidas, quédate con el siguiente paso final y la última rellamada acordada, y puntúa la llamada entera).`;
+  `Esta llamada se analizó por partes porque es larga. Notas de cada parte, en orden:\n${JSON.stringify(notes)}\n\nCon ellas, devuelve el análisis completo de la llamada según el esquema (une objeciones repetidas, quédate con el siguiente paso final, la última rellamada acordada y la última cita agendada, junta los programas de todas las partes y puntúa la llamada entera).`;
 
 export const repairPrompt = (bad: string, errors: string) =>
   `Este JSON no cumple el esquema. Errores: ${errors}\n\nJSON:\n${bad.slice(0, 20_000)}\n\nDevuelve el mismo análisis corregido, cumpliendo el esquema exactamente.`;

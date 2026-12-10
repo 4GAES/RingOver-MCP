@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { INTEREST, OBJECTION_CATEGORIES, PHASES } from "../../shared/analysis";
+import { APPOINTMENT_TYPES, INTEREST, OBJECTION_CATEGORIES, PHASES, PROGRAMS } from "../../shared/analysis";
 
 // Lo que tiene que devolver la IA, validado con Zod. El mismo esquema se le pasa a la IA
 // como JSON Schema estricto (structured outputs): no hay que adivinar el formato.
@@ -23,6 +23,18 @@ export const callbackSchema = z.object({
   fecha: text(10),
   hora: text(5),
 });
+
+/** Cita agendada: próxima conversación con día concreto. */
+export const appointmentSchema = z.object({
+  agendada: z.boolean(),
+  tipo: z.enum(keys(APPOINTMENT_TYPES)),
+  fecha: text(10),
+  hora: text(5),
+  detalle: text(160),
+});
+
+/** Programas por los que pregunta (el principal primero). */
+const programsSchema = z.array(z.enum(keys(PROGRAMS))).max(5);
 
 export const modelAnalysisSchema = z.object({
   conversacion_real: z.boolean(),
@@ -48,6 +60,8 @@ export const modelAnalysisSchema = z.object({
   }),
   temas: z.array(text(80)).max(10),
   rellamada: callbackSchema,
+  programas: programsSchema,
+  cita: appointmentSchema,
 });
 
 /** Notas de un trozo de una llamada larga (se unen después en el análisis final). */
@@ -63,6 +77,8 @@ export const partialNotesSchema = z.object({
   a_mejorar: z.array(text(300)).max(5),
   temas: z.array(text(80)).max(10),
   rellamada: callbackSchema,
+  programas: programsSchema,
+  cita: appointmentSchema,
 });
 
 /** JSON Schema para `response_format` (sin `$schema`, que algunos proveedores rechazan). */

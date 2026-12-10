@@ -1,5 +1,5 @@
 // Contrato de la API interna: lo comparten el servidor y el panel.
-import type { CallbackState } from "./analysis";
+import type { AppointmentType, CallbackState, Program } from "./analysis";
 import type { Metrics } from "./metrics";
 
 import type { LeadSource } from "./sources";
@@ -146,6 +146,10 @@ export interface CallItem {
    * «olvidada» = venció hace más de 2 h y nadie le ha vuelto a llamar (🚨).
    */
   callback?: { state: CallbackState; dueMs: number; when: string | null } | null;
+  /** Si quedaron en una próxima conversación con día (según el análisis con IA). */
+  appointment?: { ms: number; hasTime: boolean; type: AppointmentType; detail: string } | null;
+  /** Programas por los que preguntó en la llamada (análisis con IA), el principal primero. */
+  programs?: Program[];
 }
 
 export interface CallsPage {

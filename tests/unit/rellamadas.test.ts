@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CallAnalyzer } from "../../src/server/analysis/analyzer";
+import { ANALYSIS_VERSION, CallAnalyzer } from "../../src/server/analysis/analyzer";
 import { callbackDueMs } from "../../src/server/analysis/callback";
 import type { DB } from "../../src/server/db";
 import { analysisList, analysisSummary } from "../../src/server/queries/analysis";
@@ -195,6 +195,6 @@ describe("rellamadas olvidadas 🚨", () => {
     await a.runOnce();
     expect(a.status().pending).toBe(0);
     const v = db.prepare("SELECT MIN(schema_v) AS v FROM call_analyses").get() as { v: number };
-    expect(v.v).toBe(3);
+    expect(v.v).toBe(ANALYSIS_VERSION);
   });
 });

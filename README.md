@@ -85,7 +85,7 @@ flowchart LR
 5. [Las 10 métricas](#-las-10-métricas)
 6. [Transcripción y análisis de cada llamada](#️-transcripción-y-análisis-de-cada-llamada)
 7. [La copa: en qué llamada se vendió](#-la-copa-en-qué-llamada-se-vendió)
-8. [🚨 Rellamadas olvidadas](#-rellamadas-olvidadas)
+8. [🚨 Rellamadas olvidadas](#-rellamadas-olvidadas) · [📅 Citas agendadas y programa](#-citas-agendadas-y-programa-consultado)
 9. [Origen del lead y calidad por fuente](#-origen-del-lead-y-calidad-por-fuente)
 10. [El servidor MCP](#-el-servidor-mcp)
 11. [API para el CRM](#-api-para-el-crm)
@@ -160,12 +160,13 @@ Ringover registra cada llamada, pero no responde a lo que un jefe de equipo se p
 | 🎙️ | **Análisis con IA** | Cada llamada contestada, también las cortas: objeciones del estudiante, discurso del comercial, nota de 0 a 10 por fase y temas normalizados, en un JSON |
 | 🏆 | **Copa en las ventas** | La última llamada contestada antes de cada venta (deal ganado en el CRM) lleva una copa, con fecha e importe |
 | 🚨 | **Rellamadas olvidadas** | Quien pidió que le llamaran en otro momento y nadie lo hizo: aviso en la llamada, filtro, métrica por comercial, alerta y lista para el MCP |
+| 📅 | **Citas y programa** | Si la llamada acabó con una cita agendada (otra llamada, videollamada o visita, con día) y por qué programa pregunta la persona: aviso, filtros, citas por comercial y por programa, y en el MCP |
 | 🎧 | **Escuchar** | Reproductor dentro de la app (barra fija, ±10 s, hasta 2×) que lee el audio directamente de Ringover |
 | 🎯 | **Origen del lead** | Google Ads, Meta, TikTok, YouTube, SEO, IAs… con los mismos canales que 4Geeks Center, campaña incluida |
 | 📈 | **Calidad por fuente** | Por fuente y por campaña: contactados, conversaciones de 5 min, primera llamada, ofertas, ventas, facturación, datos falsos, «no contesta» y nota de la IA |
 | 👥 | **Selección de comerciales** | Elige a varios y **todo** el panel pasa a ser solo de ellos. Viaja en la URL y se recuerda |
 | 🚨 | **Señales** | Cada comercial frente a **su propia media**: menos llamadas, poco tiempo hablando, conectado sin llamar, buenas primeras conversaciones |
-| 🧠 | **IA por MCP** | 19 herramientas y 6 informes listos para Claude, ChatGPT y Cursor, con conector OAuth, tokens personales, registro y consumo |
+| 🧠 | **IA por MCP** | 20 herramientas y 6 informes listos para Claude, ChatGPT y Cursor, con conector OAuth, tokens personales, registro y consumo |
 | 🔌 | **API para el CRM** | `GET` con token: el análisis y la transcripción de cada llamada, por día, por contacto o solo lo nuevo |
 | 👤 | **Usuarios** | Acceso con Google Workspace o 4Geeks Center y una lista que gestionan los admins |
 | 🌐 | **Landing** | Página de producto prerenderizada, con SEO/AIO, formulario de acceso y textos legales (RGPD) |
@@ -184,6 +185,7 @@ Conecta el MCP a Claude o ChatGPT y pregunta en lenguaje natural. Debajo, la her
 | «Dame los leads con buena primera llamada que nadie ha vuelto a llamar» | `seguimientos_pendientes` |
 | «¿Qué objeciones ponen más los leads de Meta este mes, con ejemplos?» | `objeciones_y_temas` |
 | «¿En qué llamadas se vendió esta semana y qué dijo el comercial?» | `llamadas` (resultado `vendidas`) · `analisis_llamadas` |
+| «¿Cuántas citas agendó cada comercial esta semana y de qué programa?» | `objeciones_y_temas` · `llamadas` (resultado `citas`) |
 | «En la llamada de Lucía de las 13:30, ¿le dio el precio? ¿En qué minuto?» | `escuchar_llamada` |
 | «¿Qué campaña de Google trae leads que de verdad compran?» | `calidad_por_fuente` (fuente `google_ads`) |
 | «Compara a Lucía, Diego y Carla este mes, con ratios» | `comparar_comerciales` |
@@ -270,6 +272,9 @@ Ringover transcribe las llamadas canal por canal, con el segundo de cada frase. 
   "calificacion": { "nota": 7.5, "apertura": 8, "descubrimiento": 7, "presentacion": 8,
                     "manejo_objeciones": 7, "cierre": 6, "justificacion": "Buena conversación, cierre algo débil." },
   "temas": ["financiación", "salidas profesionales", "horarios del bootcamp"],
+  "programas": ["ds", "ai"],
+  "cita": { "agendada": true, "tipo": "videollamada", "fecha": "2026-10-22", "hora": "18:00",
+            "detalle": "Videollamada el jueves con su pareja", "momento": "2026-10-22T18:00:00+02:00" },
   "analisis": { "modelo": "google/gemini-3.5-flash-lite", "fecha": "…", "coste_usd": 0.002 }
 }
 ```
@@ -299,6 +304,13 @@ En el panel, **Análisis** reúne la nota media y por fase, las objeciones más 
 - **Por MCP:**
   - Las llamadas traen un enlace `escuchar` que la abre en el reproductor del panel.
   - `escuchar_llamada` contesta preguntas **leyendo la transcripción**, con el minuto exacto, o la devuelve tal cual, sin coste.
+  - 🔊 `audio_llamada` da el **MP3** de la llamada, entera o un trozo (`desde`/`hasta`, en segundos o `m:ss`, como los minutos de la transcripción):
+    - Devuelve un enlace para **oírla** en el navegador y otro para **descargarla**, sin iniciar sesión.
+    - **No hace falta ningún token nuevo.** El enlace se firma con el mismo acceso que hace la pregunta (OAuth de claude.ai o ChatGPT, token personal o el de configuración). Caduca a las **2 horas** y deja de valer en cuanto se revoca ese acceso o la persona pierde el permiso en /usuarios.
+    - Con `incluir_audio=true` y un trozo de **60 s o menos**, el audio va también dentro de la respuesta (contenido `audio` de MCP), para las apps que lo reproducen. La IA no oye el audio; para saber qué se dijo está `escuchar_llamada`.
+    - En Claude Code, Claude puede descargarlo con el enlace (`curl -o llamada.mp3 "<enlace>"`) y abrirlo o recortarlo en tu ordenador.
+    - Por dentro, `/audio/<id>.mp3` comprueba la firma (HMAC con una clave que se crea sola y se guarda en la base) y lee el audio del CDN de Ringover. La llamada entera **pasa en streaming** sin guardarse, respetando los rangos de bytes del reproductor. Un trozo se recorta por fotogramas MP3 y se queda **5 minutos en memoria**. Cada escucha queda en el registro de actividad de /ia con su dueño.
+    - Ojo: quien tenga el enlace puede oír la llamada hasta que caduque. Compártelo solo con quien deba oírla.
 
 ---
 
@@ -323,6 +335,21 @@ La app ya lee los deals de **ActiveCampaign**. Cuando un contacto **compró**, l
 - **Cuenta en las mediciones.** Es la métrica **Rellamadas olvidadas** (sube = malo) del Resumen, de la tabla por comercial y del MCP; en Análisis hay una tarjeta que lleva a esas llamadas y el número de cada comercial.
 - **En el MCP.** `alertas` avisa por comercial (nivel alto); `seguimientos_pendientes` las pone las primeras, las más retrasadas arriba; `llamadas` filtra con `resultado: "olvidadas"`; el `informe` tiene su sección.
 - **«No es buen momento»** queda solo para el momento vital (trabajo, dinero, prioridades). «Ahora no puedo hablar» ya no cuenta como objeción. Los análisis anteriores se rehacen solos con la regla nueva.
+
+---
+
+## 📅 Citas agendadas y programa consultado
+
+Desde el 9-dic-2026 (versión 4 del análisis; la regla de la cita se endureció el 10-dic, versión 6), la IA saca de cada llamada dos cosas más:
+
+- **`cita`**: si comercial y estudiante quedaron en una **próxima conversación con día** (otra llamada para resolver dudas o ver la propuesta, videollamada o asesoría, entrevista de admisión, visita…), de qué tipo, el día, la hora si se dijo y cómo quedaron. Solo cuenta si **el comercial llegó a presentar el programa** en esa llamada (fase «Presentación del programa»): así «ahora no puedo, llámame mañana a las 12» **no** es cita aunque diga día y hora, es solo una rellamada. Esa condición la pone el código, no la IA, porque la IA sola no lo distinguía bien. Tampoco cuentan «llámame luego», «esta tarde» sin hora o que el estudiante diga que escribirá él.
+- **`programas`**: por qué programa pregunta la persona **en la llamada** (IA, Full Stack, Data Science, Ciberseguridad u otro), el principal primero. No es lo mismo que el «curso» del CRM, que es el del formulario por el que entró.
+
+- **Dónde se ve.** 📅 en la columna Resultado de Llamadas, en el historial del número y en la tabla de Análisis; una franja en la ficha del análisis con el día y el detalle; el programa como etiqueta en la ficha y en la tabla.
+- **Filtros.** «Con cita agendada 📅» y «Pregunta por…» en Llamadas; «Solo con cita» y programa en Análisis.
+- **Cuentas.** En Análisis: tarjeta **Citas agendadas** (cuántas, % de las analizadas y por tipo), **Programas por los que preguntan** (llamadas y citas de cada uno; toca uno para filtrar) y 📅 por comercial.
+- **En el MCP y la API.** `llamadas` con `resultado: "citas"` y `programa`; `analisis_llamadas` con `cita` y `programa`; `objeciones_y_temas` trae `citas` (con `con_dato`: cuántas llamadas del periodo ya tienen el dato) y `programas`. La API acepta `cita=1` y `programa=` en `/api/analisis` y `/api/v1/analisis`.
+- **Reanálisis.** Las llamadas analizadas antes se rehacen solas (las más recientes primero). Con la versión 6 solo se rehacen las que tenían cita, porque la regla nueva solo puede quitarla. Si el reanálisis de una falla, se conserva el análisis anterior y se reintenta pasada media hora, como mucho 3 veces.
 
 ---
 
@@ -375,7 +402,7 @@ Un servidor **MCP** (Streamable HTTP) en `/mcp` para preguntarle a la IA por las
 ```mermaid
 flowchart LR
   U["🧑 Tú<br/>«¿cómo van Lucía, Diego y Carla esta semana?»"] --> IA["🤖 Claude · ChatGPT · Cursor"]
-  IA -->|"MCP · OAuth 2.1 o token personal"| M["🧠 /mcp<br/>19 herramientas · 6 prompts"]
+  IA -->|"MCP · OAuth 2.1 o token personal"| M["🧠 /mcp<br/>20 herramientas · 6 prompts"]
   M --> Q["📐 Mismas consultas<br/>que el panel"]
   Q --> DB[("SQLite")]
   M --> L["📒 Registro y consumo<br/>por persona y token"]
@@ -412,12 +439,19 @@ La pantalla **IA** del panel tiene cuatro pestañas (Conectar, Tokens, Actividad
 | `mejores_horas` | Tasa de contacto por día de la semana y hora | ✓ |
 | `comparar_comerciales` | Varios comerciales lado a lado, con ratios | ✓ |
 | `informe` | Informe diario o semanal en Markdown, listo para Slack o un email | ✓ |
-| `analisis_llamadas` | 🎙️ El JSON de cada llamada analizada, con filtros por nota, tema u objeción | ✓ |
-| `objeciones_y_temas` | 🎙️ Lo agregado: objeciones más frecuentes con ejemplos, temas, notas por fase y por comercial | ✓ |
+| `analisis_llamadas` | 🎙️ El JSON de cada llamada analizada, con filtros por nota, tema, objeción, cita o programa | ✓ |
+| `objeciones_y_temas` | 🎙️ Lo agregado: objeciones más frecuentes con ejemplos, temas, notas por fase y por comercial, citas agendadas y programas por los que preguntan | ✓ |
 | `calidad_por_fuente` | 📈 Calidad de los leads por fuente y por campaña: contacto, oferta, ventas, conversión, facturación, pérdidas y nota de la IA | ✓ |
 | `escuchar_llamada` | 🎧 Responde a una pregunta sobre una llamada («¿le dio el precio?») leyendo su transcripción, o la devuelve con quién habla y en qué minuto; con el enlace para oírla | |
+| `audio_llamada` | 🔊 El MP3 de una llamada, entera o un trozo: enlace para oírla o descargarla sin iniciar sesión (2 h, ligado a tu acceso) y, si es corto, el audio dentro de la respuesta | |
 
 **Prompts** (aparecen como comandos en Claude): `/informe_diario`, `/informe_semanal`, `/revisar_comercial`, `/revisar_grupo`, `/coaching_llamadas` y `/seguimientos`.
+
+**Herramientas nuevas sin reconectar**
+
+- Las apps guardan la lista de herramientas al conectarse. Cuando se despliega una herramienta nueva, la **próxima consulta** de cada conexión con la lista vieja lleva el aviso estándar de MCP `notifications/tools/list_changed`, y la app vuelve a pedir la lista ella sola. No hay que reconectar ni hacer nada.
+- Cada conexión nueva recibe su sesión (cabecera `Mcp-Session-Id`), así cada chat o sesión de Claude Code se avisa por separado. Las conexiones sin sesión se avisan una vez por token.
+- El aviso va una sola vez por versión de la lista (una huella de nombres, textos y parámetros). Una conexión que nunca pidió la lista recibe la respuesta de siempre, en JSON.
 
 **Pensado para que la IA no se equivoque**
 
@@ -476,7 +510,7 @@ curl -H "Authorization: Bearer $TOKEN" "https://ringover.duckdns.org/api/v1/anal
 | Preguntas por MCP sobre una llamada | Céntimos de céntimo: se lee el texto, no se escucha el audio |
 | Servidor | Un proceso de Node con SQLite: cabe en cualquier VPS pequeño |
 
-Los topes diarios de llamadas y de gasto (`ANALYSIS_MAX_PER_DAY`, `ANALYSIS_MAX_USD_PER_DAY`) impiden sustos: al llegar, el análisis espera al día siguiente.
+Los topes diarios de llamadas y de gasto (`ANALYSIS_MAX_PER_DAY`, `ANALYSIS_MAX_USD_PER_DAY`) impiden sustos: al llegar, el análisis espera al día siguiente. Las llamadas nuevas van siempre primero; los reanálisis por un cambio de versión van detrás y tienen su propio tope de `ANALYSIS_MAX_PER_DAY`, así que nunca dejan sin analizar las llamadas del día. El gasto se apunta por día con lo que costó cada pasada (tabla `analysis_spend`).
 
 ---
 
@@ -684,8 +718,8 @@ npm run test:e2e
 
 | Capa | Qué cubre |
 |---|---|
-| **Unitarios** (Vitest, 159) | Métricas y reglas de «nueva», periodos y horario de verano, presencia, clientes de Ringover y ActiveCampaign (límite, reintentos, cortacircuitos), señales, selección de comerciales, **transcripciones** (quién habla, importación incremental), **análisis con IA** (esquema estricto, corrección del JSON, llamadas largas, topes de gasto, temas normalizados, análisis desde el texto), **origen de los leads** (canales del Center, YouTube, importaciones en bloque, campañas), **ventas** (la copa en la última llamada), **rellamadas** (cuándo vence, fin de semana, 🚨 y su métrica), API del CRM, login con Google y Center, sesiones, tokens, OAuth, formulario y LOPD |
-| **Aceptación del MCP** (63 comprobaciones) | Con el cliente MCP oficial contra un servidor real: protocolo, las 19 herramientas, **coherencia entre herramientas** (el equipo es la suma de los comerciales y un grupo, la suma de sus miembros), validación, seguridad (401, CORS, OAuth) y rendimiento |
+| **Unitarios** (Vitest, 194) | Métricas y reglas de «nueva», periodos y horario de verano, presencia, clientes de Ringover y ActiveCampaign (límite, reintentos, cortacircuitos), señales, selección de comerciales, **transcripciones** (quién habla, importación incremental), **análisis con IA** (esquema estricto, corrección del JSON, llamadas largas, topes de gasto, temas normalizados, análisis desde el texto), **origen de los leads** (canales del Center, YouTube, importaciones en bloque, campañas), **ventas** (la copa en la última llamada), **rellamadas** (cuándo vence, fin de semana, 🚨 y su métrica), **citas y programa** (cuándo es la cita, sin presentación no hay cita, filtros, cuentas por comercial y programa, reanálisis que no borra lo anterior y va detrás de las llamadas nuevas, con su propio tope), **mensaje para pegar en un chat** (sin token), **audio por MCP** (enlace firmado que caduca y muere al revocar el acceso, trozos por minuto, rangos de bytes, audio dentro de la respuesta solo si es corto), **herramientas nuevas sin reconectar** (aviso una vez por sesión y versión, migración), API del CRM, login con Google y Center, sesiones, tokens, OAuth, formulario y LOPD |
+| **Aceptación del MCP** (64 comprobaciones) | Con el cliente MCP oficial contra un servidor real: protocolo, las 20 herramientas, **coherencia entre herramientas** (el equipo es la suma de los comerciales y un grupo, la suma de sus miembros), validación, seguridad (401, CORS, OAuth) y rendimiento |
 | **E2E** (Playwright, 66) | Escritorio y móvil: landing, login, panel, selección de comerciales, análisis con IA (página, ficha, transcripción y descarga del JSON), copa y filtro «Con venta», 🚨 rellamadas olvidadas (Análisis, Llamadas y Resumen), fuentes (ordenar, filtrar, campañas y origen en el CRM), reproductor y enlaces «escuchar», IA y tokens, usuarios, páginas legales, aviso de cookies y «nada se sale de la pantalla» de 320 a 1280 px |
 
 La batería de aceptación también corre contra producción:

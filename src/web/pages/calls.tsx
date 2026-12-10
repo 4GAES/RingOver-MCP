@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PROGRAMS } from "../../shared/analysis";
 import { isPaid, SOURCES } from "../../shared/sources";
 import { type CallsOrder, CallsTable, NumberDrawer } from "../components/calls";
 import { IconSearch } from "../components/icons";
@@ -21,6 +22,7 @@ export function CallsPage() {
     orden: search.get("orden"),
     tipo: search.get("tipo"),
     resultado: search.get("resultado"),
+    programa: search.get("programa"),
     duracion: search.get("duracion"),
     numero: search.get("numero"),
   };
@@ -144,8 +146,18 @@ export function CallsPage() {
               ["vendidas", "Con venta 🏆"],
               ["olvidadas", "Rellamada olvidada 🚨"],
               ["rellamadas", "Pidió que le llamaran"],
+              ["citas", "Con cita agendada 📅"],
             ],
             "Resultado",
+          )}
+          {select(
+            "programa",
+            filters.programa,
+            [
+              ["", "Cualquier programa"],
+              ...(Object.entries(PROGRAMS).map(([k, v]) => [k, `Pregunta por ${v}`]) as [string, string][]),
+            ],
+            "Programa por el que pregunta",
           )}
           {select(
             "duracion",

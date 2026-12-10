@@ -1,4 +1,4 @@
-import type { CallbackRequest } from "../../shared/analysis";
+import type { Appointment, CallbackRequest } from "../../shared/analysis";
 import { addDays, localDay, localSecondOfDay, localToUtc, weekday } from "../../shared/time";
 
 // «Llámame en otro momento»: cuándo vence la rellamada que pidió el estudiante.
@@ -43,4 +43,17 @@ function skipWeekend(ms: number): number {
   const wd = weekday(day); // 0 = lunes … 5 = sábado, 6 = domingo
   if (wd < 5) return ms;
   return localToUtc(addDays(day, 7 - wd), localSecondOfDay(ms));
+}
+
+/**
+ * Momento (ms) de la cita agendada: el día a la hora acordada, o a las 00:00 de ese día si no se
+ * dijo hora. null si no hay cita o si el día no cuadra (antes de la llamada o a más de 6 meses).
+ */
+export function appointmentMs(startMs: number, c: Appointment | undefined | null): number | null {
+  if (!c?.agendada || !DATE_RE.test(c.fecha)) return null;
+  const t = TIME_RE.exec(c.hora.trim());
+  const ms = localToUtc(c.fecha, t ? Number(t[1]) * 3600 + Number(t[2]) * 60 : 0);
+  if (!Number.isFinite(ms) || c.fecha < localDay(startMs) || ms > startMs + MAX_DAYS * DAY) return null;
+  if (t && ms <= startMs) return null;
+  return ms;
 }

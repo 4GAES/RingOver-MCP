@@ -2,6 +2,7 @@ import {
   type AnalysisList,
   type AnalysisStatus,
   type AnalysisSummary,
+  APPOINTMENT_TYPES,
   type CallAnalysis,
   type CallbackState,
   INTEREST,
@@ -10,6 +11,8 @@ import {
   type ObjectionCategory,
   PHASES,
   type Phase,
+  PROGRAMS,
+  type Program,
 } from "../../shared/analysis";
 import { contactKey } from "../../shared/format";
 import { normalizeTopic } from "../analysis/store";
@@ -58,6 +61,10 @@ export interface AnalysisFilters {
   notaMax?: number;
   tema?: string;
   objecion?: ObjectionCategory;
+  /** Solo las que acabaron con cita agendada. */
+  cita?: boolean;
+  /** Solo las que preguntan por este programa. */
+  programa?: Program;
   limit?: number;
 }
 
@@ -109,6 +116,11 @@ export function analysisList(
     aw.push("a.cdr_id IN (SELECT cdr_id FROM call_objections WHERE categoria = ?)");
     ap.push(f.objecion);
   }
+  if (f.cita) aw.push("a.cita_ms IS NOT NULL");
+  if (f.programa) {
+    aw.push("EXISTS (SELECT 1 FROM json_each(a.data, '$.programas') p WHERE p.value = ?)");
+    ap.push(f.programa);
+  }
   const base = `FROM call_analyses a JOIN calls c ON c.cdr_id = a.cdr_id WHERE ${aw.join(" AND ")}`;
   const analyzedAll = Number(
     (
@@ -152,6 +164,7 @@ export function notesFor(db: DB, ids: number[]): Map<number, number | null> {
   return new Map(rows.map((r) => [r.cdr_id, r.nota]));
 }
 
+const PROGRAM_ORDER = Object.keys(PROGRAMS) as Program[];
 const round1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
 
 /** Lo agregado de un periodo: nota media, objeciones, temas y comerciales. */
@@ -184,12 +197,16 @@ export function analysisSummary(db: DB, f: AnalysisFilters, now = Date.now()): A
   >;
   for (const a of all) interes[a.interes_estudiante] = (interes[a.interes_estudiante] ?? 0) + 1;
 
-  const byAgent = new Map<string, { id: number | null; notas: number[]; n: number; olvidadas: number }>();
+  const byAgent = new Map<
+    string,
+    { id: number | null; notas: number[]; n: number; olvidadas: number; citas: number }
+  >();
   for (const [i, a] of all.entries()) {
     const k = a.llamada.comercial;
-    const e = byAgent.get(k) ?? { id: a.llamada.comercial_id, notas: [], n: 0, olvidadas: 0 };
+    const e = byAgent.get(k) ?? { id: a.llamada.comercial_id, notas: [], n: 0, olvidadas: 0, citas: 0 };
     e.n++;
     if (states[i] === "olvidada") e.olvidadas++;
+    if (a.cita) e.citas++;
     if (a.calificacion) e.notas.push(a.calificacion.nota);
     byAgent.set(k, e);
   }
@@ -210,6 +227,24 @@ export function analysisSummary(db: DB, f: AnalysisFilters, now = Date.now()): A
     }
   }
 
+  // Cita y programas: solo existen desde la versión 4 del análisis.
+  const v4 = all.filter((a) => a.version >= 4);
+  const porTipo = Object.fromEntries(Object.keys(APPOINTMENT_TYPES).map((k) => [k, 0])) as Record<
+    keyof typeof APPOINTMENT_TYPES,
+    number
+  >;
+  for (const a of v4) if (a.cita) porTipo[a.cita.tipo] = (porTipo[a.cita.tipo] ?? 0) + 1;
+  const progs = new Map<Program, { llamadas: number; principal: number; citas: number }>();
+  for (const a of v4) {
+    for (const [i, pr] of (a.programas ?? []).entries()) {
+      const e = progs.get(pr) ?? { llamadas: 0, principal: 0, citas: 0 };
+      e.llamadas++;
+      if (i === 0) e.principal++;
+      if (a.cita) e.citas++;
+      progs.set(pr, e);
+    }
+  }
+
   const topics = new Map<string, number>();
   for (const a of all) for (const t of new Set(a.temas)) topics.set(t, (topics.get(t) ?? 0) + 1);
 
@@ -227,6 +262,15 @@ export function analysisSummary(db: DB, f: AnalysisFilters, now = Date.now()): A
     notas_por_fase,
     interes,
     rellamadas,
+    citas: { agendadas: v4.filter((a) => a.cita).length, por_tipo: porTipo, con_dato: v4.length },
+    programas: [...progs]
+      .map(([programa, e]) => ({ programa, nombre: PROGRAMS[programa], ...e }))
+      .sort(
+        (a, b) =>
+          b.llamadas - a.llamadas ||
+          b.principal - a.principal ||
+          PROGRAM_ORDER.indexOf(a.programa) - PROGRAM_ORDER.indexOf(b.programa),
+      ),
     por_comercial: [...byAgent]
       .map(([comercial, e]) => ({
         comercial,
@@ -234,6 +278,7 @@ export function analysisSummary(db: DB, f: AnalysisFilters, now = Date.now()): A
         llamadas: e.n,
         nota_media: avg(e.notas),
         rellamadas_olvidadas: e.olvidadas,
+        citas: e.citas,
       }))
       .sort((a, b) => (b.nota_media ?? -1) - (a.nota_media ?? -1) || b.llamadas - a.llamadas),
     objeciones: [...objs]

@@ -15,6 +15,7 @@ import {
   useMcpUsage,
   useRevokeToken,
 } from "../lib/api";
+import { chatPrompt, claudeConnectorLink } from "../lib/connect";
 import { relativeTime, useNow } from "../lib/hooks";
 import { setParams, useLocation } from "../lib/router";
 
@@ -225,13 +226,31 @@ function Connect({ url }: { url: string }) {
   );
   return (
     <>
+      <section className="card connect-card connect-paste">
+        <span className="tag admin">Lo más fácil · sin tokens</span>
+        <h2>Pégalo en un chat de Claude</h2>
+        <p className="muted small">
+          Copia este mensaje y pégalo en cualquier chat de Claude: claude.ai, la app de escritorio o del
+          móvil, o Claude Code. En la app, Claude te da el enlace que abre el conector ya relleno; en Claude
+          Code, lo instala él. No lleva token, así que se puede pegar sin riesgo.
+        </p>
+        <Code>{chatPrompt(url)}</Code>
+      </section>
       <div className="connect-grid">
         <section className="card connect-card">
           <span className="tag admin">Recomendado · sin tokens</span>
           <h2>Claude (web, escritorio y móvil)</h2>
+          <a
+            className="btn primary"
+            href={claudeConnectorLink(url)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Añadir a Claude
+          </a>
           <ol>
             <li>
-              En Claude, abre <b>Ajustes → Conectores → Añadir conector personalizado</b>.
+              Pulsa <b>Añadir a Claude</b> o abre <b>Ajustes → Conectores → Añadir conector personalizado</b>.
             </li>
             <li>
               Nombre: <b>Ringover 4Geeks</b>. URL:
@@ -574,7 +593,12 @@ function CreateToken({ url, onClose }: { url: string; onClose: () => void }) {
               Cópialo ahora: por seguridad no se volverá a mostrar. Si lo pierdes, revócalo y crea otro.
             </div>
             <Code>{token}</Code>
-            <h3>Claude Code</h3>
+            <div className="notice" style={{ marginTop: 12, marginBottom: 0 }}>
+              <IconAlert />
+              Esto es para la terminal o la configuración del cliente. No lo pegues en un chat de Claude: para
+              eso usa el mensaje de la pestaña Conectar, que no lleva token.
+            </div>
+            <h3>Claude Code (terminal)</h3>
             <Code>{`claude mcp add --transport http --scope user ringover ${url} --header "Authorization: Bearer ${token}"`}</Code>
             <h3>Cursor y otros (JSON)</h3>
             <Code>{`{ "mcpServers": { "ringover": { "url": "${url}", "headers": { "Authorization": "Bearer ${token}" } } } }`}</Code>

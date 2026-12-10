@@ -7,10 +7,13 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
-import { type AnalysisStatus, OBJECTION_CATEGORIES } from "../shared/analysis";
+import { type AnalysisStatus, OBJECTION_CATEGORIES, PROGRAMS } from "../shared/analysis";
 import type { SessionUser } from "../shared/api";
 import { SOURCES } from "../shared/sources";
 import { addDays, isDay, localDay } from "../shared/time";
+import { cutMp3 } from "./analysis/mp3";
+import { AUDIO_LINK_TTL_MS, audioLinkUrl, readAudioLink } from "./audio/links";
+import { RecordingGone, Recordings, rangeResponse } from "./audio/recordings";
 import { type CenterAuth, CenterAuthError } from "./auth/center";
 import { type GoogleAuth, GoogleAuthError } from "./auth/google";
 import { COOKIE, GOOGLE_SESSION_MS, type Sessions } from "./auth/sessions";
@@ -23,6 +26,7 @@ import { errMsg, log } from "./log";
 import type { McpLog } from "./mcp/log";
 import { registerOAuth } from "./mcp/oauth";
 import { createMcpServer, mcpCatalog } from "./mcp/server";
+import { connectionKey, newSessionId, ToolsSync, toolsVersion } from "./mcp/tools-sync";
 import {
   analysesByNumber,
   analysesUpdatedSince,
@@ -78,6 +82,8 @@ export interface AppDeps {
     question?: string,
   ) => Promise<{ text: string; transcript: boolean; model: string; costUsd: number | null }>;
   syncNow?: () => Promise<unknown>;
+  /** Lee las grabaciones del CDN de Ringover (para los enlaces de audio del MCP). */
+  recordings?: Recordings;
   now?: () => number;
 }
 
@@ -97,11 +103,20 @@ const periodQuery = z.object({
   comerciales: agentList,
 });
 
+const programEnum = z.enum(Object.keys(PROGRAMS) as [keyof typeof PROGRAMS]);
+/** «1», «true», «si» o «sí» = solo las que acabaron con cita agendada. */
+const yes = z
+  .string()
+  .optional()
+  .transform((v) => (v === undefined ? undefined : /^(1|true|s[ií])$/i.test(v)));
+
 const analysisQuery = periodQuery.extend({
   nota_min: z.coerce.number().min(0).max(10).optional(),
   nota_max: z.coerce.number().min(0).max(10).optional(),
   tema: z.string().max(80).optional(),
   objecion: z.enum(Object.keys(OBJECTION_CATEGORIES) as [keyof typeof OBJECTION_CATEGORIES]).optional(),
+  cita: yes,
+  programa: programEnum.optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
   descargar: z.string().optional(),
 });
@@ -122,7 +137,10 @@ const ANALYSIS_OFF: AnalysisStatus = {
 const callsQuery = periodQuery.extend({
   agent: z.coerce.number().int().min(0).optional(),
   tipo: z.enum(["nuevas", "antiguas"]).optional(),
-  resultado: z.enum(["contestadas", "no_contestadas", "vendidas", "olvidadas", "rellamadas"]).optional(),
+  resultado: z
+    .enum(["contestadas", "no_contestadas", "vendidas", "olvidadas", "rellamadas", "citas"])
+    .optional(),
+  programa: programEnum.optional(),
   duracion: z.enum(["mas15", "menos5", "entre5y15"]).optional(),
   numero: z.string().max(32).optional(),
   fuente: z.enum([...(Object.keys(SOURCES) as [keyof typeof SOURCES]), "ninguna"]).optional(),
@@ -174,7 +192,7 @@ export function createApp(deps: AppDeps) {
     return c.json({ error: "Error interno" }, 500);
   });
 
-  const secure = secureHeaders({
+  const securePolicy = {
     contentSecurityPolicy: {
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'"],
@@ -190,8 +208,15 @@ export function createApp(deps: AppDeps) {
     },
     referrerPolicy: "same-origin",
     crossOriginEmbedderPolicy: false,
+  } satisfies Parameters<typeof secureHeaders>[0];
+  const secure = secureHeaders(securePolicy);
+  // El MP3 de un enlace firmado se puede reproducir desde otra web (p. ej. un artefacto de Claude).
+  const secureAudio = secureHeaders({ ...securePolicy, crossOriginResourcePolicy: "cross-origin" });
+  app.use("*", (c, next) => {
+    const p = c.req.path;
+    if (p.startsWith("/oauth/authorize")) return next();
+    return p.startsWith("/audio/") ? secureAudio(c, next) : secure(c, next);
   });
-  app.use("*", (c, next) => (c.req.path.startsWith("/oauth/authorize") ? next() : secure(c, next)));
   // CORS para clientes MCP que corren en el navegador (descubrimiento, registro, tokens y /mcp).
   app.use("*", async (c, next) => {
     const p = c.req.path;
@@ -235,6 +260,7 @@ export function createApp(deps: AppDeps) {
     now,
   });
   const resourceMetadata = `${config.PUBLIC_URL.replace(/\/$/, "")}/.well-known/oauth-protected-resource`;
+  const toolsSync = new ToolsSync(db, toolsVersion(mcpCatalog(db).tools));
 
   app.all("/mcp", async (c) => {
     const t0 = performance.now();
@@ -274,6 +300,15 @@ export function createApp(deps: AppDeps) {
         .catch(() => null);
       rpc = Array.isArray(body) ? (body[0] ?? null) : body;
     }
+    // ¿Tiene esta conexión la lista de herramientas de ahora? Si no, se le avisa en esta consulta.
+    const conn = connectionKey(id.tokenId, c.req.header("mcp-session-id"));
+    if (rpc?.method === "tools/list") toolsSync.seen(conn, now());
+    const notify =
+      rpc?.method === "tools/call" &&
+      (c.req.header("accept") ?? "").includes("text/event-stream") &&
+      toolsSync.outdated(conn);
+    if (notify) toolsSync.seen(conn, now());
+
     const info = rpc?.method === "initialize" ? rpc.params?.clientInfo : undefined;
     const client = info?.name ? `${info.name}${info.version ? ` ${info.version}` : ""}` : null;
     deps.tokens.touch(id.tokenId, ip, client, now());
@@ -301,6 +336,16 @@ export function createApp(deps: AppDeps) {
       analysisStatus,
       publicUrl: config.PUBLIC_URL,
       listen: deps.listen,
+      // El enlace al audio va ligado a este mismo acceso: no hace falta ningún token nuevo.
+      audioLink: (cid, clip) => {
+        const expMs = now() + AUDIO_LINK_TTL_MS;
+        return {
+          url: audioLinkUrl(db, config.PUBLIC_URL, { id: cid, expMs, tokenId: id.tokenId, ...clip }),
+          expMs,
+        };
+      },
+      recording: (url) => recordings.get(url),
+      notifyToolsChanged: notify,
       onToolCall: (e) =>
         deps.mcpLog.record({
           tsMs: now(),
@@ -317,13 +362,26 @@ export function createApp(deps: AppDeps) {
           ip,
         }),
     });
+    // Respuesta en JSON, salvo cuando hay que avisar: el aviso solo viaja en modo stream (SSE).
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
-      enableJsonResponse: true,
+      enableJsonResponse: !notify,
     });
     await server.connect(transport);
-    const res = await transport.handleRequest(c.req.raw);
-    void transport.close().catch(() => undefined);
+    let res = await transport.handleRequest(c.req.raw);
+    const close = () => void transport.close().catch(() => undefined);
+    if (notify && res.body) {
+      // El stream se cierra solo al mandar el resultado; entonces se suelta el transporte.
+      res = new Response(res.body.pipeThrough(new TransformStream({ flush: close })), res);
+      setTimeout(close, 10 * 60_000).unref?.();
+    } else {
+      close();
+    }
+    // Cada conexión nueva recibe su sesión (estándar MCP): así se sabe qué lista tiene cada una.
+    if (rpc?.method === "initialize" && res.ok) {
+      res = new Response(res.body, res);
+      res.headers.set("Mcp-Session-Id", newSessionId());
+    }
     if (rpc?.method === "initialize") {
       deps.mcpLog.record({
         tsMs: now(),
@@ -346,6 +404,65 @@ export function createApp(deps: AppDeps) {
       | undefined;
     return row?.last_client ?? null;
   };
+
+  // ── Audio de una llamada por enlace firmado (lo da la herramienta 'audio_llamada') ──
+  // No pide sesión: vale la firma, que caduca y va ligada al acceso que lo pidió.
+  const recordings = deps.recordings ?? new Recordings();
+  app.on(["GET", "HEAD"], "/audio/:file{[0-9]{1,15}\\.mp3}", async (c) => {
+    const cid = Number(c.req.param("file").replace(/\.mp3$/, ""));
+    const plain = (msg: string, status: 403 | 404 | 410 | 502) =>
+      c.text(msg, status, { "Cache-Control": "no-store" });
+    const chk = readAudioLink(db, cid, c.req.query(), now());
+    if (!chk.ok) return plain(chk.reason, chk.status);
+    const who = deps.tokens.active(chk.link.tokenId, now());
+    if (!who.ok) return plain(`Este enlace ya no vale: ${who.reason.toLowerCase()}.`, 403);
+    const call = callById(db, cid);
+    if (!call?.record) return plain("Esa llamada no tiene grabación", 404);
+    const range = c.req.header("range");
+    const { fromS, toS } = chk.link;
+    const clipped = fromS !== undefined || toS !== undefined;
+    const day = localDay(call.startMs);
+    const name = `llamada-${day}-${cid}${clipped ? `-${fromS ?? 0}s-${toS ?? "fin"}` : ""}.mp3`;
+    const headers = {
+      "Content-Type": "audio/mpeg",
+      "Cache-Control": "private, no-store",
+      "Content-Disposition": `${c.req.query("dl") ? "attachment" : "inline"}; filename="${name}"`,
+      "X-Robots-Tag": "noindex",
+    };
+    // Solo la primera petición del reproductor (los saltos piden más trozos de lo mismo).
+    if (c.req.method === "GET" && (!range || /^bytes=0-/.test(range))) {
+      deps.mcpLog.record({
+        tsMs: now(),
+        tokenId: chk.link.tokenId,
+        ownerEmail: who.email,
+        client: c.req.header("user-agent") ?? null,
+        method: "audio",
+        tool: "audio_llamada",
+        args: { id: cid, desde: fromS ?? null, hasta: toS ?? null, descarga: Boolean(c.req.query("dl")) },
+        status: "ok",
+        ip: clientIp(c),
+      });
+    }
+    try {
+      if (!clipped) {
+        const res = await recordings.stream(call.record, range);
+        const h: Record<string, string> = { ...headers, "Accept-Ranges": "bytes" };
+        for (const k of ["content-length", "content-range"]) {
+          const v = res.headers.get(k);
+          if (v) h[k] = v;
+        }
+        return new Response(c.req.method === "HEAD" ? null : res.body, { status: res.status, headers: h });
+      }
+      const part = cutMp3(await recordings.get(call.record), fromS ?? 0, toS);
+      if (!part) return plain("Ese trozo queda fuera de la grabación", 404);
+      const res = rangeResponse(part.data, range, headers);
+      return c.req.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+    } catch (e) {
+      if (e instanceof RecordingGone) return plain(e.message, 410);
+      log.warn("audio de llamada falló", { id: cid, error: errMsg(e) });
+      return plain("No se pudo leer la grabación de Ringover. Prueba en un momento.", 502);
+    }
+  });
 
   // ── Autenticación (cuentas de 4Geeks Center) ───────────────────────────────
   const sameOrigin: MiddlewareHandler = async (c, next) => {
@@ -494,6 +611,8 @@ export function createApp(deps: AppDeps) {
     nota_max: z.coerce.number().min(0).max(10).optional(),
     tema: z.string().max(80).optional(),
     objecion: z.enum(Object.keys(OBJECTION_CATEGORIES) as [keyof typeof OBJECTION_CATEGORIES]).optional(),
+    cita: yes,
+    programa: programEnum.optional(),
     actualizado_desde: z.string().max(40).optional(),
     limite: z.coerce.number().int().min(1).max(1000).default(200),
   });
@@ -521,6 +640,8 @@ export function createApp(deps: AppDeps) {
           notaMax: q.nota_max,
           tema: q.tema,
           objecion: q.objecion,
+          cita: q.cita,
+          programa: q.programa,
           limit: q.limite,
         },
         analysisStatus(),
@@ -847,6 +968,8 @@ export function createApp(deps: AppDeps) {
         notaMax: q.nota_max,
         tema: q.tema,
         objecion: q.objecion,
+        cita: q.cita,
+        programa: q.programa,
         limit: q.limit,
       },
       analysisStatus(),

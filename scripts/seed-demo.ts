@@ -12,7 +12,9 @@ import { recomputeNewness, saveCalls } from "../src/server/sync/calls";
 import { assignLeadSources } from "../src/server/sync/lead-sources";
 import type { ModelAnalysis, ObjectionCategory } from "../src/shared/analysis";
 import { classifySource } from "../src/shared/sources";
-import { DAY_MS, localDay, localToUtc, weekday } from "../src/shared/time";
+import { addDays, DAY_MS, localDay, localToUtc, weekday } from "../src/shared/time";
+
+const noCita = { agendada: false, tipo: "llamada", fecha: "", hora: "", detalle: "" } as const;
 
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
 const DB_PATH = process.env.DB_PATH ?? "./data/demo.db";
@@ -585,6 +587,26 @@ for (const row of analyzable) {
             { pedida: true, cuando: "sobre las dos, que estoy libre", fecha: "", hora: "14:00" },
           ][row.cdr_id % 4] as ModelAnalysis["rellamada"])
         : { pedida: false, cuando: "", fecha: "", hora: "" },
+    // Programa por el que pregunta y cita agendada (también del id, para no cambiar el resto).
+    programas: real
+      ? ([["ai"], ["ai"], ["ai", "fs"], ["fs"], ["ds"], ["ai"], ["cs"], ["ai", "ds"]][
+          row.cdr_id % 8
+        ] as ModelAnalysis["programas"])
+      : [],
+    cita: (() => {
+      const h = ((row.cdr_id * 40503) % 1000) / 1000;
+      if (!real || h >= (q > 6 ? 0.45 : 0.15)) return noCita;
+      const day = addDays(localDay(row.start_ms), 1 + (row.cdr_id % 3));
+      const [tipo, hora, detalle] = (
+        [
+          ["llamada", "11:00", "Segunda llamada para resolver dudas del temario"],
+          ["videollamada", "18:00", "Videollamada de asesoría con su pareja"],
+          ["llamada", "", "Volver a hablar cuando revise el plan de pagos"],
+          ["presencial", "17:30", "Visita al campus para conocer al equipo"],
+        ] as const
+      )[row.cdr_id % 4] as readonly [NonNullable<ModelAnalysis["cita"]>["tipo"], string, string];
+      return { agendada: true, tipo, fecha: day, hora, detalle };
+    })(),
   };
   const at = row.start_ms + (row.total_s + 300) * 1000;
   const topics = canonicalTopics(db, m.temas, at);

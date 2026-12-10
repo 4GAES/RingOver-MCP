@@ -1,10 +1,10 @@
-import type { AnalysisStatus, CallAnalysis, ModelAnalysis } from "../../shared/analysis";
+import type { AnalysisStatus, CallAnalysis, ModelAnalysis, Program } from "../../shared/analysis";
 import { fmtDuration, fmtPhone } from "../../shared/format";
-import { localDay, localIso, localToUtc, TZ } from "../../shared/time";
+import { localDay, localIso, TZ } from "../../shared/time";
 import type { DB } from "../db";
 import { errMsg, log } from "../log";
 import { agentRefs, UNASSIGNED } from "../queries/metrics";
-import { callbackDueMs } from "./callback";
+import { appointmentMs, callbackDueMs } from "./callback";
 import { splitMp3 } from "./mp3";
 import { type ContentPart, type OpenRouterClient, parseModelJson } from "./openrouter";
 import { contextText, mergePrompt, partPrompt, repairPrompt, systemPrompt } from "./prompt";
@@ -44,11 +44,24 @@ interface CallRow {
   contact_number: string | null;
   is_new: number;
   record_url: string;
+  /** Estado del análisis que ya tenía ('ok' = es un reanálisis), o null si es la primera vez. */
+  prev_status?: string | null;
 }
 
 const MAX_ATTEMPTS = 3;
+/** En el registro de gasto: primera vez (o reintento de un fallo) o reanálisis de una ya analizada. */
+type SpendKind = "nueva" | "reanalisis";
 /** Versión actual del análisis: los de versiones anteriores se rehacen (las llamadas más recientes, antes). */
-export const ANALYSIS_VERSION = 3;
+export const ANALYSIS_VERSION = 6;
+/**
+ * Qué análisis correctos hay que rehacer. La versión 6 solo endurece la cita (hace falta que el
+ * comercial llegara a presentar el programa: «ahora no puedo, llámame mañana a las 12» se queda en
+ * rellamada): solo puede quitar citas, así que los análisis sin cita de la 4 en adelante siguen
+ * valiendo y solo se rehacen los que la tenían. Los de la 5 (publicada una hora el 10-dic, con una
+ * regla de cita que se pasaba de estricta) se rehacen todos.
+ * Al subir de versión otra vez, revisar esta condición.
+ */
+const OUTDATED_SQL = `(a.schema_v < 4 OR a.schema_v = 5 OR (a.schema_v < ${ANALYSIS_VERSION} AND a.cita_ms IS NOT NULL))`;
 export const MODEL_SCHEMA = jsonSchemaOf(modelAnalysisSchema);
 const PARTIAL_SCHEMA = jsonSchemaOf(partialNotesSchema);
 
@@ -99,7 +112,7 @@ export class CallAnalyzer {
             `SELECT COUNT(*) AS n FROM calls c LEFT JOIN call_analyses a ON a.cdr_id = c.cdr_id
              WHERE ${CallAnalyzer.eligibleSql} AND c.start_ms >= ? ${this.transcriptSql}
                AND (a.cdr_id IS NULL OR (a.status = 'error' AND a.attempts < ${MAX_ATTEMPTS})
-                    OR (a.status = 'ok' AND a.schema_v < ${ANALYSIS_VERSION}))`,
+                    OR (a.status = 'ok' AND ${OUTDATED_SQL} AND a.retry_fails < ${MAX_ATTEMPTS}))`,
           )
           .get(this.o.minSeconds, since) as { n: number }
       ).n,
@@ -127,37 +140,73 @@ export class CallAnalyzer {
     };
   }
 
+  /**
+   * Lo hecho hoy (día de Madrid), del registro de gasto: llamadas nuevas y reanálisis por separado,
+   * con lo que costó cada pasada (no el coste acumulado de la llamada, que suma los reanálisis).
+   */
   private todayUsage() {
-    const start = localToUtc(localDay(this.o.now()));
-    const r = this.db
-      .prepare(
-        "SELECT COUNT(*) AS n, COALESCE(SUM(cost_usd), 0) AS usd FROM call_analyses WHERE updated_ms >= ? AND status = 'ok'",
-      )
-      .get(start) as { n: number; usd: number };
-    return { n: Number(r.n), usd: Number(r.usd) };
+    const rows = this.db
+      .prepare("SELECT kind, n, usd FROM analysis_spend WHERE day = ?")
+      .all(localDay(this.o.now())) as { kind: SpendKind; n: number; usd: number }[];
+    const get = (k: SpendKind) => rows.find((r) => r.kind === k) ?? { n: 0, usd: 0 };
+    const fresh = get("nueva");
+    const re = get("reanalisis");
+    return {
+      nuevas: Number(fresh.n),
+      reanalisis: Number(re.n),
+      n: Number(fresh.n) + Number(re.n),
+      usd: Number(fresh.usd) + Number(re.usd),
+    };
   }
 
-  /** Llamadas por analizar: las más recientes primero; los fallos se reintentan pasada media hora. */
-  pending(limit: number): CallRow[] {
-    const now = this.o.now();
-    return this.db
+  /** Apunta una pasada en el registro del día: cuenta si salió bien y suma siempre lo que costó. */
+  private spend(kind: SpendKind, ok: boolean, usd: number) {
+    this.db
       .prepare(
-        `SELECT c.cdr_id, c.call_id, c.start_ms, c.user_id, c.direction, c.incall_s, c.total_s, c.contact_number, c.is_new, c.record_url
-         FROM calls c LEFT JOIN call_analyses a ON a.cdr_id = c.cdr_id
-         WHERE ${CallAnalyzer.eligibleSql} AND c.start_ms >= ?
-           AND c.start_ms + (c.total_s + 180) * 1000 < ?
-           AND (a.cdr_id IS NULL OR (a.status = 'error' AND a.attempts < ${MAX_ATTEMPTS} AND a.updated_ms < ?)
-                OR (a.status = 'ok' AND a.schema_v < ${ANALYSIS_VERSION}))
-           ${this.transcriptSql}
-         ORDER BY c.start_ms DESC LIMIT ?`,
+        `INSERT INTO analysis_spend (day, kind, n, usd) VALUES (?, ?, ?, ?)
+         ON CONFLICT (day, kind) DO UPDATE SET n = n + excluded.n, usd = usd + excluded.usd`,
       )
-      .all(
-        this.o.minSeconds,
-        now - this.o.backfillDays * 86400_000,
-        now,
-        now - 30 * 60_000,
+      .run(localDay(this.o.now()), kind, ok ? 1 : 0, usd);
+  }
+
+  /**
+   * Llamadas por analizar, las más recientes primero: antes las que aún no tienen análisis (o
+   * reintentan un fallo, pasada media hora) y después las de versiones anteriores, para que un
+   * reanálisis nunca retrase las llamadas del día. `reLimit` limita los reanálisis.
+   */
+  pending(limit: number, reLimit = limit): CallRow[] {
+    const now = this.o.now();
+    const query = (which: string, n: number) =>
+      n <= 0
+        ? []
+        : (this.db
+            .prepare(
+              `SELECT c.cdr_id, c.call_id, c.start_ms, c.user_id, c.direction, c.incall_s, c.total_s, c.contact_number, c.is_new, c.record_url,
+                      a.status AS prev_status
+               FROM calls c LEFT JOIN call_analyses a ON a.cdr_id = c.cdr_id
+               WHERE ${CallAnalyzer.eligibleSql} AND c.start_ms >= ?
+                 AND c.start_ms + (c.total_s + 180) * 1000 < ?
+                 AND ${which}
+                 ${this.transcriptSql}
+               ORDER BY c.start_ms DESC LIMIT ?`,
+            )
+            .all(
+              this.o.minSeconds,
+              now - this.o.backfillDays * 86400_000,
+              now,
+              now - 30 * 60_000,
+              n,
+            ) as unknown as CallRow[]);
+    return [
+      ...query(
+        `(a.cdr_id IS NULL OR (a.status = 'error' AND a.attempts < ${MAX_ATTEMPTS} AND a.updated_ms < ?))`,
         limit,
-      ) as unknown as CallRow[];
+      ),
+      ...query(
+        `a.status = 'ok' AND ${OUTDATED_SQL} AND a.retry_fails < ${MAX_ATTEMPTS} AND (a.retry_ms IS NULL OR a.retry_ms < ?)`,
+        reLimit,
+      ),
+    ];
   }
 
   /** Una pasada: analiza lo pendiente respetando los topes diarios. Devuelve cuántas analizó. */
@@ -171,10 +220,17 @@ export class CallAnalyzer {
     }
   }
 
+  /**
+   * Topes del día: `maxPerDay` llamadas nuevas y, aparte, otras tantas reanalizadas (así un cambio
+   * de versión no deja sin analizar las llamadas de hoy); `maxUsdPerDay` cuenta todo el gasto.
+   */
   private async runBatch(batch: number): Promise<number> {
     const usage = this.todayUsage();
-    if (usage.n >= this.o.maxPerDay || usage.usd >= this.o.maxUsdPerDay) return 0;
-    const rows = this.pending(Math.min(batch, this.o.maxPerDay - usage.n));
+    if (usage.usd >= this.o.maxUsdPerDay) return 0;
+    const rows = this.pending(
+      Math.min(batch, this.o.maxPerDay - usage.nuevas),
+      Math.min(batch, this.o.maxPerDay - usage.reanalisis),
+    ).slice(0, batch);
     let done = 0;
     for (let i = 0; i < rows.length; i += this.o.concurrency) {
       const results = await Promise.all(rows.slice(i, i + this.o.concurrency).map((r) => this.analyze(r)));
@@ -311,6 +367,7 @@ export class CallAnalyzer {
         },
       );
       saveAnalysis(this.db, analysis, topics, { audioS: seconds, costUsd: cost || null }, now);
+      this.spend(kindOf(row), true, cost);
       this.lastError = null;
       return true;
     } catch (e) {
@@ -324,6 +381,7 @@ export class CallAnalyzer {
         cost || null,
         this.o.now(),
       );
+      this.spend(kindOf(row), false, cost);
       log.warn("análisis de llamada falló", { cdr: row.cdr_id, error: msg });
       return false;
     }
@@ -454,6 +512,10 @@ export class CallAnalyzer {
   }
 }
 
+function kindOf(row: CallRow): SpendKind {
+  return row.prev_status === "ok" ? "reanalisis" : "nueva";
+}
+
 function safeJson(text: string): unknown {
   try {
     return parseModelJson(text);
@@ -475,6 +537,12 @@ export function buildAnalysis(
   const c = m.calificacion;
   const r = m.rellamada;
   const due = callbackDueMs(row.start_ms, r);
+  const cita = m.cita;
+  // Cita = quedaron en otra conversación con día Y el comercial llegó a presentar el programa.
+  // Si la persona no podía hablar («voy conduciendo, llámame mañana a las 12») no hubo
+  // presentación: eso es una rellamada, no una cita. (Regla fija: la IA sola no lo distingue bien.)
+  const presented = m.discurso_vendedor.fases.includes("presentacion");
+  const citaMs = m.conversacion_real && presented ? appointmentMs(row.start_ms, cita) : null;
   return {
     version: ANALYSIS_VERSION,
     llamada: {
@@ -506,6 +574,18 @@ export function buildAnalysis(
         }
       : null,
     temas: topics.map((t) => t.label),
+    programas: [...new Set(m.programas ?? [])] as Program[],
+    cita:
+      cita && citaMs !== null
+        ? {
+            agendada: true,
+            tipo: cita.tipo,
+            fecha: cita.fecha,
+            hora: cita.hora.trim(),
+            detalle: cita.detalle,
+            momento: localIso(citaMs),
+          }
+        : null,
     rellamada:
       r?.pedida && due !== null
         ? {
